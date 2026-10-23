@@ -1,0 +1,3 @@
+name: Генератор тестового нейрона
+description: Создаёт файл test_neuron.bion с простейшей двухсегментной моделью (сома + аксон) с Na/K-каналом и насосом. Формат — BION v6, совместим с BioNeuronCore и BioNeuronStudio.
+usage: Выход: test_neuron.bion. Откройте через Файл → Открыть .bion

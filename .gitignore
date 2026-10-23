@@ -1,0 +1,45 @@
+# Build
+build/
+*.o
+*.a
+*.so
+*.bin
+*.exe
+a.out
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# OS
+.DS_Store
+Thumbs.db
+
+# CMake
+CMakeFiles/
+CMakeCache.txt
+cmake_install.cmake
+_deps/
+
+# FetchContent
+_debug/
+_debug_*/
+src/BioNeuronStudio
+src/CTestTestfile.cmake
+src/Makefile
+src/disclaimer/
+src/i18n/
+src/license/
+src/tests/
+
+# Generated data / artifacts (recreated on demand)
+network.bion
+gen_tadpole_network
+_sample_network.bion
+
+# Session artifacts
+.claude/
+Testing/
