@@ -254,3 +254,20 @@ TEST(NeuronAssembly, Connectivity) {
                                 << model.segments.size();
     }
 }
+
+// DorsalRaphe soma Nav1.2 must use the density derived in its inline comment
+// (gNa = 50 mS/cm2, Tuckwell 2014; gamma = 20.7 pS -> 24.2), not the AIS /
+// node-of-Ranvier density (500) that drives runaway somatic firing.
+TEST(DorsalRapheBlueprint, SomaNav12Density) {
+    const NeuronBlueprint bp = Human::DorsalRaphe();
+    int count = 0;
+    float density = -1.0f;
+    for (int i = 0; i < bp.soma_modifier_count; i++) {
+        if (bp.soma_modifiers[i].type == ModifierType::MOD_AXON_NAV12) {
+            count++;
+            density = bp.soma_modifiers[i].density;
+        }
+    }
+    EXPECT_EQ(count, 1);
+    EXPECT_FLOAT_EQ(density, 24.2f);
+}
