@@ -31,6 +31,7 @@ add_executable(bion_tests
     test_neuron_biology.cpp
     test_neuron_dynamics.cpp
     test_license_manager.cpp
+    test_neuron_library_duplicates.cpp
 )
 if(STUDIO_MCP_SERVER)
     target_sources(bion_tests PRIVATE test_mcp_json.cpp)

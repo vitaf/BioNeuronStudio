@@ -142,6 +142,13 @@ struct NeuronBlueprint {
         if (soma_modifier_count < 24)
             soma_modifiers[soma_modifier_count++] = {t, d};
     }
+    // Override the density of an inherited soma modifier in place (no duplicate entry).
+    void setOrAddSomaMod(ModifierType t, float d) {
+        for (int i = 0; i < soma_modifier_count; i++) {
+            if (soma_modifiers[i].type == t) { soma_modifiers[i].density = d; return; }
+        }
+        addSomaMod(t, d);
+    }
     void addReceptor(ModifierType t) {
         if (receptor_count < 6)
             expressed_receptors[receptor_count++] = t;
@@ -1367,13 +1374,6 @@ inline NeuronBlueprint Pyramidal_L5_thin() {
     b.resting_V_m=-70.0f;  // slightly more hyperpolarized
     b.dendrites[0].radius_um=1.5f;  // thinner apical
     b.dendrites[0].count=6;
-    // ── Ca²⁺/Cl⁻ гомеостаз (универсальные) ──
-    b.addSomaMod(ModifierType::MOD_PMCA, 300.0f);           // Ca²⁺-АТФаза плазмалеммы
-    b.addSomaMod(ModifierType::MOD_NCX, 300.0f);            // Na⁺/Ca²⁺ обменник
-    b.addSomaMod(ModifierType::MOD_KCC2, 0.8f);           // K⁺-Cl⁻ котранспортёр (зрелый)
-    b.addSomaMod(ModifierType::MOD_CA_LEAK, 0.08f);       // пассивная Ca²⁺ утечка из ER
-    b.addSomaMod(ModifierType::MOD_CA_BUFFER, 0.5f);      // Ca²⁺ буферы (кальбиндин/парвальбумин)
-
     return b;
 }
 
@@ -1388,15 +1388,8 @@ inline NeuronBlueprint Pyramidal_L2_3() {
     b.soma_radius_um=8.0f; b.resting_V_m=-70.0f;
     b.dendrites[0].radius_um=1.2f; b.dendrites[0].count=6;
     b.dendrites[1].count=3;
-    // ── Ca²⁺/Cl⁻ гомеостаз (универсальные) ──
-    b.addSomaMod(ModifierType::MOD_PMCA, 300.0f);           // Ca²⁺-АТФаза плазмалеммы
-    b.addSomaMod(ModifierType::MOD_NCX, 300.0f);            // Na⁺/Ca²⁺ обменник
-    b.addSomaMod(ModifierType::MOD_KCC2, 0.8f);           // K⁺-Cl⁻ котранспортёр (зрелый)
-    b.addSomaMod(ModifierType::MOD_CA_LEAK, 0.08f);       // пассивная Ca²⁺ утечка из ER
-    b.addSomaMod(ModifierType::MOD_CA_BUFFER, 0.5f);      // Ca²⁺ буферы (кальбиндин/парвальбумин)
-
     // ── L2/3 пирамидный ──
-    b.addSomaMod(ModifierType::MOD_KV_DELAYED_RECTIFIER, 0.3f); // KvDR — человеческого G нет → нужна лит (крыса: Poirazi 2003)
+    b.setOrAddSomaMod(ModifierType::MOD_KV_DELAYED_RECTIFIER, 0.3f); // KvDR — человеческого G нет → нужна лит (крыса: Poirazi 2003)
     b.axon.myelinated = false;  // L2/3 — НЕ миелинизирован (локальные/ассоциативные проекции, Eyal 2016)
     return b;
 }
@@ -1410,17 +1403,10 @@ inline NeuronBlueprint Pyramidal_L6() {
     b.description_en="Corticothalamic neuron. Adapting firing. Apical dendrite to L4.";  // английское описание
     b.description_zh="皮层-丘脑神经元。适应性放电。顶端树突至L4。";  // китайское описание
     b.soma_radius_um=9.0f; b.resting_V_m=-68.0f;
-    b.addSomaMod(ModifierType::MOD_SK_CHANNEL, 0.3f);  // SK2 (mAHP), enhanced adaptation — человеческого G нет → нужна лит (γ: Hirschberg 1998)
+    b.setOrAddSomaMod(ModifierType::MOD_SK_CHANNEL, 0.3f);  // SK2 (mAHP), enhanced adaptation — человеческого G нет → нужна лит (γ: Hirschberg 1998)
     b.axon.count=15;
-    // ── Ca²⁺/Cl⁻ гомеостаз (универсальные) ──
-    b.addSomaMod(ModifierType::MOD_PMCA, 300.0f);           // Ca²⁺-АТФаза плазмалеммы
-    b.addSomaMod(ModifierType::MOD_NCX, 300.0f);            // Na⁺/Ca²⁺ обменник
-    b.addSomaMod(ModifierType::MOD_KCC2, 0.8f);           // K⁺-Cl⁻ котранспортёр (зрелый)
-    b.addSomaMod(ModifierType::MOD_CA_LEAK, 0.08f);       // пассивная Ca²⁺ утечка из ER
-    b.addSomaMod(ModifierType::MOD_CA_BUFFER, 0.5f);      // Ca²⁺ буферы (кальбиндин/парвальбумин)
-
     // ── L6 пирамидный ──
-    b.addSomaMod(ModifierType::MOD_KV_DELAYED_RECTIFIER, 0.3f); // KvDR — человеческого G нет → нужна лит (крыса: Poirazi 2003)
+    b.setOrAddSomaMod(ModifierType::MOD_KV_DELAYED_RECTIFIER, 0.3f); // KvDR — человеческого G нет → нужна лит (крыса: Poirazi 2003)
     return b;
 }
 
@@ -1746,13 +1732,6 @@ inline NeuronBlueprint MSN_D2() {
     b.description_zh="纹状体-苍白球MSN——间接通路。D2受体。";  // китайское описание
     b.expressed_receptors[2]=ModifierType::MOD_NT_RECEPTOR_D2;  // D2 вместо D1
     // Enkephalin-expressing
-    // ── Ca²⁺/Cl⁻ гомеостаз (универсальные) ──
-    b.addSomaMod(ModifierType::MOD_PMCA, 300.0f);           // Ca²⁺-АТФаза плазмалеммы
-    b.addSomaMod(ModifierType::MOD_NCX, 300.0f);            // Na⁺/Ca²⁺ обменник
-    b.addSomaMod(ModifierType::MOD_KCC2, 0.8f);           // K⁺-Cl⁻ котранспортёр (зрелый)
-    b.addSomaMod(ModifierType::MOD_CA_LEAK, 0.001f);      // Ca²⁺ утечка (неселективный Ca/Na)
-    b.addSomaMod(ModifierType::MOD_CA_BUFFER, 0.5f);      // Ca²⁺ буферы (кальбиндин/парвальбумин)
-
     return b;
 }
 
@@ -1909,7 +1888,6 @@ inline NeuronBlueprint Thalamocortical() {
 
     // ── Таламокортикальный релейный — burst/tonic modes ──
     b.addSomaMod(ModifierType::MOD_KV_DELAYED_RECTIFIER, 0.3f); // KvDR
-    b.addSomaMod(ModifierType::MOD_HCN2, 0.3f);      // HCN2 — Ih pacemaker
     b.addAIS();
     b.dendrites[0].addMod(ModifierType::MOD_CAV13, 0.15f, -0.5f);  // Cav1.3 проксимальный (Ca_PIC)
     b.dendrites[0].addMod(ModifierType::MOD_HCN2, 0.1f, 6.0f);   // HCN соматодендритный
@@ -4585,7 +4563,6 @@ inline NeuronBlueprint ThalamicRelay_MD() {
 
     // ── MD релейный ──
     b.addSomaMod(ModifierType::MOD_KV_DELAYED_RECTIFIER, 0.3f); // KvDR
-    b.addSomaMod(ModifierType::MOD_PIR_TTYPE_CALCIUM, 0.5f);    // T-Ca
     b.addAIS();
     b.addMyelin();  // миелинизированный аксон (сальтаторное проведение)
     return b;
