@@ -1,5 +1,25 @@
 # Release Notes — BioNeuronStudio
 
+## 变更 (2026-10-13 — 2026-12-15) — AIS 重构、复合 Nav1.6、神经肽 #153、BION v15
+
+### AIS 重构 (Hu 2009/Tian 2014)
+- addAIS(): Nav1.2 近端 + Nav1.6 远端（β4 + Ankyrin-G）— 新 `distal_modifiers` 机制。
+
+### 复合 Nav1.6 (#126 STN)
+- enum MOD_NAVB4 247 (β4), MOD_ANKG 248 (Ankyrin-G), MOD_P38_MAPK 249 (p38), MOD_TYPE_COUNT 250。
+- STN 起搏器 20 Hz；V2a/Mitral/Tufted 回归（K2P 重校准）。
+
+### 幼虫神经肽 (#153)
+- GC/RTK 受体 242-246 (EHR/ITPR/InR/Torso)，连接组导入中的 GPCR 映射。
+
+### 格式: BION v14 → v15
+- BionSegment float→double（与 Core 312 B 同步）；SoA（稀疏 Nucleus 52 B）。
+
+### 修复
+- STN Cav2.2 (N-type) 43.5→3.6（12× 误差）；find_segment O(n²)→O(1)。
+
+
+
 ## v0.41.0 之后的变更（2026-09-25 — 2026-09-27）——NAK→亚型、NeuroML GHK↔Ohm、磁感受器
 
 ### NAK→亚型（#69、#78、第 4 阶段）

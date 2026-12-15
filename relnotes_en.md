@@ -1,5 +1,25 @@
 # Release Notes — BioNeuronStudio
 
+## Changes (2026-10-13 — 2026-12-15) — AIS rework, composite Nav1.6, neuropeptides #153, BION v15
+
+### AIS rework (Hu 2009/Tian 2014)
+- addAIS(): Nav1.2 proximal + Nav1.6 distal (β4 + Ankyrin-G) — new `distal_modifiers` mechanism.
+
+### Composite Nav1.6 (#126 STN)
+- enum MOD_NAVB4 247 (β4), MOD_ANKG 248 (Ankyrin-G), MOD_P38_MAPK 249 (p38), MOD_TYPE_COUNT 250.
+- STN pacemaker 20 Hz; regressions V2a/Mitral/Tufted (K2P recalibration).
+
+### Larval neuropeptides (#153)
+- GC/RTK receptors 242-246 (EHR/ITPR/InR/Torso), GPCR map in connectome import.
+
+### Format: BION v14 → v15
+- BionSegment float→double (synced with Core 312 B); SoA (sparse Nucleus 52 B).
+
+### Fixes
+- STN Cav2.2 (N-type) 43.5→3.6 (12× error); find_segment O(n²)→O(1).
+
+
+
 ## Changes after v0.41.0 (2026-09-25 — 2026-09-27) — NAK→isoforms, NeuroML GHK↔Ohm, magnetoreceptor
 
 ### NAK→isoforms (#69, #78, Phase 4)

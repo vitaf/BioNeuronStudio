@@ -2,7 +2,7 @@
 
 **Visual constructor, editor and monitor of bio-inspired neural networks for the `.bion` v12 format.**
 
-**Version:** v0.41.0 | **Tests:** 338 | **Modifiers:** 197 | **MAX_MODIFIERS:** 32 | **Genes:** 46 | **Cells:** 229
+**Version:** v0.42.0 | **Tests:** 338 | **Modifiers:** 250 | **MAX_MODIFIERS:** 32 | **Genes:** 46 | **Cells:** 229
 
 ---
 

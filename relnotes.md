@@ -1,5 +1,25 @@
 # Release Notes — BioNeuronStudio
 
+## Изменения (2026-10-13 — 2026-12-15) — AIS-реворк, составной Nav1.6, нейропептиды #153, BION v15
+
+### AIS-реворк (Hu 2009/Tian 2014)
+- addAIS(): Nav1.2 проксимально + Nav1.6 дистально (β4 + Ankyrin-G) — новый механизм `distal_modifiers`.
+
+### Составной Nav1.6 (#126 STN)
+- enum MOD_NAVB4 247 (β4), MOD_ANKG 248 (Ankyrin-G), MOD_P38_MAPK 249 (p38), MOD_TYPE_COUNT 250.
+- STN пейсмейкер 20 Гц; регрессии V2a/Mitral/Tufted (K2P перекалибровка).
+
+### Нейропептиды личинки (#153)
+- GC/RTK-рецепторы 242-246 (EHR/ITPR/InR/Torso), GPCR-карта в импорте коннектома.
+
+### Формат: BION v14 → v15
+- BionSegment float→double (синхронизация с Core 312 б); SoA (sparse Nucleus 52 б).
+
+### Фиксы
+- STN Cav2.2 (N-type) 43.5→3.6 (12× ошибка); find_segment O(n²)→O(1).
+
+
+
 ## Изменения после v0.41.0 (2026-09-25 — 2026-09-27) — NAK→изоформы, NeuroML GHK↔Ohm, магниторецептор
 
 ### NAK→изоформы (#69, #78, Фаза 4)
