@@ -154,7 +154,7 @@ void BuildPanel::Render(NetworkModel& model) {
                 if (modified && on_set_nucleus) {
                     ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.2f, 0.8f, 0.2f, 1.0f));
                     if (ImGui::Button("Сохранить изменения генов", ImVec2(-1, 0))) {
-                        uint8_t raw[412] = {};
+                        uint8_t raw[52] = {};   // sizeof(Nucleus) v15 sparse
                         SnapshotToNucleus(ns, raw);
                         if (on_set_nucleus((uint32_t)ni, raw)) {
                             have_data = true;

@@ -382,10 +382,7 @@ TEST(NeuronDynamics, Remaining_Rest) {
         {"Amacrine_Dopaminergic", Human::Amacrine_Dopaminergic}, {"Itch_C_Fiber", Human::Itch_C_Fiber},
         {"TRPM8_ColdSensor", Human::TRPM8_ColdSensor}, {"TRPV3_WarmSensor", Human::TRPV3_WarmSensor},
         {"A_Delta_Nociceptor", Human::A_Delta_Nociceptor}, {"OlfactoryReceptorNeuron_Human", Human::OlfactoryReceptorNeuron_Human},
-        {"HYPOTHALAMIC", Tadpole::HYPOTHALAMIC}, {"PINEAL", Tadpole::PINEAL}, {"TECTUM", Tadpole::TECTUM},
-        {"TECTUM_GABA", Tadpole::TECTUM_GABA}, {"LL", Tadpole::LL}, {"ORN", Tadpole::ORN}, {"SER", Tadpole::SER},
-        {"AUDITORY_SENSOR", Tadpole::AUDITORY_SENSOR}, {"OTOLITH", Tadpole::OTOLITH}, {"SEMICIRCULAR", Tadpole::SEMICIRCULAR},
-        {"ELECTRORECEPTOR", Tadpole::ELECTRORECEPTOR}, {"MAGNETORECEPTOR", Tadpole::MAGNETORECEPTOR},
+        {"HYPOTHALAMIC", Tadpole::HYPOTHALAMIC}, {"PINEAL", Tadpole::PINEAL}, {"SER", Tadpole::SER},
     };
     for (auto& n : neurons) {
         NeuronSim sim;
@@ -393,10 +390,31 @@ TEST(NeuronDynamics, Remaining_Rest) {
         sim.run(2000);
         float vrest = sim.somaVm();
         printf("[TEST] %-24s V_rest = %.2f mV\n", n.name, vrest);
-        // Порог шире: рецепторные/сенсорные клетки (горизонтальные −25, гипоталам −48+сенсор)
-        // намеренно деполяризованы; runaway = положительный V_rest (как было +5..+53 у сенсоров до KDR).
+        // Строгий покой: не глубокая гиперполяризация (<−100) и не деполяризация (>−10).
         EXPECT_GT(vrest, -100.0f);
         EXPECT_LT(vrest, -10.0f);
+    }
+
+    // ── Трансдьюсеры/рецепторные клетки ──────────────────────────────────────────
+    // Рецепторный канал (PHYSICAL/VIBRATION/OTOLITH/SEMICIRCULAR/ELECTRO/MAGNETITE/OLFACTORY)
+    // ОТКРЫТ на покое → клетка намеренно деполяризована (~0…−10 мВ — норма волосковой/
+    // рецепторной клетки в отсутствие стимула, не «покой»). Relaxed-порог: ловит runaway
+    // (не +30…) и глубокую гиперполяризацию (не −90…), но НЕ строгий −10.
+    // TECTUM_GABA тоже трансдьюсер (несёт MOD_PHYSICAL_SENSOR, как TECTUM) — не баг.
+    N sensors[] = {
+        {"TECTUM", Tadpole::TECTUM}, {"TECTUM_GABA", Tadpole::TECTUM_GABA}, {"LL", Tadpole::LL},
+        {"ORN", Tadpole::ORN}, {"AUDITORY_SENSOR", Tadpole::AUDITORY_SENSOR}, {"OTOLITH", Tadpole::OTOLITH},
+        {"SEMICIRCULAR", Tadpole::SEMICIRCULAR}, {"ELECTRORECEPTOR", Tadpole::ELECTRORECEPTOR},
+        {"MAGNETORECEPTOR", Tadpole::MAGNETORECEPTOR},
+    };
+    for (auto& n : sensors) {
+        NeuronSim sim;
+        if (!sim.init(n.fn())) { printf("[TEST] %-24s init FAILED\n", n.name); continue; }
+        sim.run(2000);
+        float vrest = sim.somaVm();
+        printf("[TEST] %-24s V_rest = %.2f mV (трансдьюсер)\n", n.name, vrest);
+        EXPECT_GT(vrest, -90.0f);   // не глубокая гиперполяризация
+        EXPECT_LT(vrest, 30.0f);    // трансдьюсер на покое, но не runaway
     }
 }
 

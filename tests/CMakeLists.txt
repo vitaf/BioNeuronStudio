@@ -12,6 +12,13 @@ FetchContent_Declare(googletest
 )
 FetchContent_MakeAvailable(googletest)
 
+# ── Catch2 v2 (single-header) — для перенесённых Core-тестов головастика ──
+FetchContent_Declare(
+    Catch2
+    URL https://github.com/catchorg/Catch2/archive/refs/tags/v2.13.10.tar.gz
+)
+FetchContent_MakeAvailable(Catch2)
+
 add_executable(bion_tests
     test_i18n.cpp
     test_data_model.cpp
@@ -167,57 +174,7 @@ target_compile_features(sim_gpu_bridge PRIVATE cxx_std_17)
 add_test(NAME sim_gpu_bridge COMMAND sim_gpu_bridge)
 set_tests_properties(sim_gpu_bridge PROPERTIES SKIP_RETURN_CODE 77)
 
-# ── Dual-GPU: переключение бекендов ─────────────────────────────────
-add_executable(sim_gpu_dual_switch
-    ${CMAKE_SOURCE_DIR}/../StudioTestBench/test_gpu_dual_switch.cpp
-    ${CMAKE_SOURCE_DIR}/src/simulation_bridge.cpp
-    ${CMAKE_SOURCE_DIR}/src/simulation_core_api.cpp
-    ${CMAKE_SOURCE_DIR}/src/serialization.cpp
-    ${CMAKE_SOURCE_DIR}/src/experiment_manager.cpp
-    ${BIOCORE_DIR}/src/simulation_host.cpp
-    ${BIOCORE_DIR}/src/bion_loader_host.cpp
-    ${BIOCORE_DIR}/src/plugin_manager.cpp
-)
-target_include_directories(sim_gpu_dual_switch PRIVATE ${CMAKE_SOURCE_DIR}/src ${BIOCORE_DIR}/include)
-target_link_libraries(sim_gpu_dual_switch PRIVATE bion_core ${BIOCORE_BUILD_DIR}/libbiocore_gcc.a gtest_main pthread dl)
-target_compile_definitions(sim_gpu_dual_switch PRIVATE GPU_BACKEND_DIR="${BIOCORE_BUILD_DIR}")
-target_compile_features(sim_gpu_dual_switch PRIVATE cxx_std_17)
-add_test(NAME sim_gpu_dual_switch COMMAND sim_gpu_dual_switch)
-
-# ── Dual-GPU: CPU-GPU паритет на каждом бекенде ───────────────────
-add_executable(sim_gpu_dual_parity
-    ${CMAKE_SOURCE_DIR}/../StudioTestBench/test_gpu_dual_parity.cpp
-    ${CMAKE_SOURCE_DIR}/src/simulation_bridge.cpp
-    ${CMAKE_SOURCE_DIR}/src/simulation_core_api.cpp
-    ${CMAKE_SOURCE_DIR}/src/serialization.cpp
-    ${CMAKE_SOURCE_DIR}/src/experiment_manager.cpp
-    ${BIOCORE_DIR}/src/simulation_host.cpp
-    ${BIOCORE_DIR}/src/bion_loader_host.cpp
-    ${BIOCORE_DIR}/src/plugin_manager.cpp
-)
-target_include_directories(sim_gpu_dual_parity PRIVATE ${CMAKE_SOURCE_DIR}/src ${BIOCORE_DIR}/include)
-target_link_libraries(sim_gpu_dual_parity PRIVATE bion_core ${BIOCORE_BUILD_DIR}/libbiocore_gcc.a gtest_main pthread dl)
-target_compile_definitions(sim_gpu_dual_parity PRIVATE GPU_BACKEND_DIR="${BIOCORE_BUILD_DIR}")
-target_compile_features(sim_gpu_dual_parity PRIVATE cxx_std_17)
-add_test(NAME sim_gpu_dual_parity COMMAND sim_gpu_dual_parity)
-
-# ── Dual-GPU: graceful degradation ────────────────────────────────
-add_executable(sim_gpu_dual_degraded
-    ${CMAKE_SOURCE_DIR}/../StudioTestBench/test_gpu_dual_degraded.cpp
-    ${CMAKE_SOURCE_DIR}/src/simulation_bridge.cpp
-    ${CMAKE_SOURCE_DIR}/src/simulation_core_api.cpp
-    ${CMAKE_SOURCE_DIR}/src/experiment_manager.cpp
-    ${BIOCORE_DIR}/src/simulation_host.cpp
-    ${BIOCORE_DIR}/src/bion_loader_host.cpp
-    ${BIOCORE_DIR}/src/plugin_manager.cpp
-)
-target_include_directories(sim_gpu_dual_degraded PRIVATE ${CMAKE_SOURCE_DIR}/src ${BIOCORE_DIR}/include)
-target_link_libraries(sim_gpu_dual_degraded PRIVATE bion_core ${BIOCORE_BUILD_DIR}/libbiocore_gcc.a gtest_main pthread dl)
-target_compile_definitions(sim_gpu_dual_degraded PRIVATE GPU_BACKEND_DIR="${BIOCORE_BUILD_DIR}")
-target_compile_features(sim_gpu_dual_degraded PRIVATE cxx_std_17)
-add_test(NAME sim_gpu_dual_degraded COMMAND sim_gpu_dual_degraded)
-
-# ── Dual-GPU: синхронизация тулбар↔настройки↔меню ──────────────
+# ── синхронизация тулбар↔настройки↔меню ──────────────
 add_executable(sim_gpu_settings_sync
     ${CMAKE_SOURCE_DIR}/../StudioTestBench/test_gpu_settings_sync.cpp
     ${CMAKE_SOURCE_DIR}/src/simulation_bridge.cpp
@@ -1054,7 +1011,7 @@ set_tests_properties(
     sim_regression_bugs sim_cpg_brainstem sim_kv7 sim_gpu_stim sim_gpu_bridge
     sim_gpu_complex sim_debug_network_debug sim_debug_network_gui sim_debug_network_emu1 sim_debug_network_emu2 sim_full_user_flow sim_remaining
     sim_comp_mod sim_sensory_adapt sim_ds sim_chemotaxis sim_phototaxis sim_behavioral sim_full_network sim_auditory sim_auditory_physics sim_vestibular sim_vestibular_physics sim_electroreception sim_magnetoreception sim_recent_regression
-    sim_gpu_dual_switch sim_gpu_dual_parity sim_gpu_dual_slots sim_gpu_dual_degraded sim_gpu_settings_sync
+    sim_gpu_dual_slots sim_gpu_settings_sync
     PROPERTIES
         ENVIRONMENT "LD_LIBRARY_PATH=${GPU_BACKEND_PATH}:$ENV{LD_LIBRARY_PATH}"
         TEST_LAUNCHER "${TEST_WRAPPER}"
@@ -1274,7 +1231,7 @@ set_tests_properties(sim_info_files PROPERTIES
 # sim_data_model_ext: расширенные тесты DataModel (6 тестов)
 add_executable(sim_data_model_ext
     ${CMAKE_SOURCE_DIR}/../StudioTestBench/test_data_model_ext.cpp
-    ${CMAKE_SOURCE_DIR}/../BioNeuronStudio/src/simulation_core_api.cpp
+    ${CMAKE_SOURCE_DIR}/src/simulation_core_api.cpp
 )
 target_include_directories(sim_data_model_ext PRIVATE
     ${CMAKE_SOURCE_DIR}/src ${BIOCORE_DIR}/include
@@ -1318,3 +1275,122 @@ target_link_libraries(bion_convert PRIVATE
     bion_core ${BIOCORE_BUILD_DIR}/libbiocore_gcc.a pthread
 )
 target_compile_features(bion_convert PRIVATE cxx_std_17)
+
+# ── Перенесённые Core-тесты головастика (Catch2, генератор cpg_config.h в Studio) ──
+# Каждый тест — самодостаточный Catch2-бинарь (CATCH_CONFIG_MAIN), линкуется с
+# libbiocore_gcc.a напрямую (это Core-тесты, не Studio-тесты). cpg_config.h теперь
+# лежит в src/test_subjects/tadpole/ (генератор сети вынесен из Core).
+set(TADPOLE_CPG_TESTS
+    test_cpg_alternation
+    test_cpg_spikecount
+    test_cpg_chain_debug
+    test_cpg2_debug
+    test_cpg_rb_kickstart
+    test_din_ablation
+    test_din_balance
+    test_din_oscillation
+    test_din_single_cell
+    test_cin_single_cell
+    test_mn_excitability
+    test_rb_balance
+    test_tadpole_golden
+    test_dlc_axon_conduction
+    test_d2c_synapse
+    test_c2d_synapse
+    test_ion_conservation
+    test_glia_nan
+    test_glia_nan2
+    test_ng_nan
+    test_syn_nan
+)
+foreach(t IN LISTS TADPOLE_CPG_TESTS)
+    add_executable(${t} ${CMAKE_SOURCE_DIR}/../StudioTestBench/${t}.cpp)
+    target_include_directories(${t} PRIVATE
+        ${CMAKE_SOURCE_DIR}/src/test_subjects/tadpole
+        ${BIOCORE_DIR}/include
+        ${Catch2_SOURCE_DIR}/single_include
+    )
+    target_link_libraries(${t} PRIVATE
+        ${BIOCORE_BUILD_DIR}/libbiocore_gcc.a pthread dl
+    )
+    target_compile_features(${t} PRIVATE cxx_std_17)
+    add_test(NAME ${t} COMMAND ${t})
+    set_tests_properties(${t} PROPERTIES
+        RUN_SERIAL TRUE TIMEOUT 600
+        WORKING_DIRECTORY ${CMAKE_BINARY_DIR}
+    )
+endforeach()
+
+# ── Дрозофила (Drosophila) — дымовой тест регистрации blueprints + динамика ──
+set(DROSOPHILA_TESTS
+    test_drosophila_skeleton
+    test_drosophila_mn
+    test_drosophila_photoreceptor
+    test_connectome_import
+    test_drosophila_body
+    test_drosophila_gene
+    test_drosophila_orn
+    test_drosophila_mechanosensory
+    test_drosophila_gustatory
+    test_drosophila_sensory_input
+    test_drosophila_motor
+    test_drosophila_behavior
+    test_drosophila_body_3d
+    test_drosophila_consolidation
+    test_drosophila_release_terminal
+    test_drosophila_motor_bridge
+    test_drosophila_closed_loop
+    test_drosophila_morphology
+)
+foreach(t IN LISTS DROSOPHILA_TESTS)
+    add_executable(${t} ${CMAKE_SOURCE_DIR}/../StudioTestBench/${t}.cpp)
+    target_include_directories(${t} PRIVATE
+        ${CMAKE_SOURCE_DIR}/src
+        ${CMAKE_SOURCE_DIR}/src/test_subjects/drosophila
+        ${CMAKE_SOURCE_DIR}/src/test_subjects/drosophila/common
+        ${BIOCORE_DIR}/include
+        ${Catch2_SOURCE_DIR}/single_include
+    )
+    target_link_libraries(${t} PRIVATE ${BIOCORE_BUILD_DIR}/libbiocore_gcc.a pthread dl)
+    target_compile_features(${t} PRIVATE cxx_std_17)
+    add_test(NAME ${t} COMMAND ${t})
+    set_tests_properties(${t} PROPERTIES RUN_SERIAL TRUE TIMEOUT 60)
+endforeach()
+# test_drosophila_mn: blueprint → .bion через Studio-сериализацию (SaveNetwork),
+# затем Core run_tick через opaque C API (simulation_core_api.cpp).
+# Оба .cpp самодостаточны (только std/Core-заголовки, без ImGui/OpenSSL).
+target_sources(test_drosophila_mn PRIVATE
+    ${CMAKE_SOURCE_DIR}/src/serialization.cpp
+    ${CMAKE_SOURCE_DIR}/src/simulation_core_api.cpp
+)
+target_sources(test_drosophila_photoreceptor PRIVATE
+    ${CMAKE_SOURCE_DIR}/src/serialization.cpp
+    ${CMAKE_SOURCE_DIR}/src/simulation_core_api.cpp
+)
+target_sources(test_connectome_import PRIVATE
+    ${CMAKE_SOURCE_DIR}/src/serialization.cpp
+)
+target_sources(test_drosophila_orn PRIVATE
+    ${CMAKE_SOURCE_DIR}/src/serialization.cpp
+    ${CMAKE_SOURCE_DIR}/src/simulation_core_api.cpp
+)
+target_sources(test_drosophila_mechanosensory PRIVATE
+    ${CMAKE_SOURCE_DIR}/src/serialization.cpp
+    ${CMAKE_SOURCE_DIR}/src/simulation_core_api.cpp
+)
+target_sources(test_drosophila_gustatory PRIVATE
+    ${CMAKE_SOURCE_DIR}/src/serialization.cpp
+    ${CMAKE_SOURCE_DIR}/src/simulation_core_api.cpp
+)
+target_sources(test_drosophila_sensory_input PRIVATE
+    ${CMAKE_SOURCE_DIR}/src/serialization.cpp
+    ${CMAKE_SOURCE_DIR}/src/simulation_core_api.cpp
+)
+target_link_libraries(test_drosophila_body_3d PRIVATE glm::glm)
+target_sources(test_drosophila_motor_bridge PRIVATE
+    ${CMAKE_SOURCE_DIR}/src/serialization.cpp
+)
+target_sources(test_drosophila_closed_loop PRIVATE
+    ${CMAKE_SOURCE_DIR}/src/serialization.cpp
+    ${CMAKE_SOURCE_DIR}/src/simulation_core_api.cpp
+)

@@ -4,7 +4,7 @@
 
 #pragma once
 #include "data_model.h"
-#include "bion_format.h"
+#include "bion_format_studio.h"
 #include <string>
 #include <functional>
 

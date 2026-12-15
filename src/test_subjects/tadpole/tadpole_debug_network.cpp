@@ -52,6 +52,13 @@ void generate_debug_tadpole_network(NetworkModel& model) {
            model.segments.size(), model.connections.size(), model.synapses.size(), model.neurons.size());
     remove(tmp_path);
     // ═══════════════════════════════════════════════════════════════
+    // #50: Core build_cpg УЖЕ содержит полную сеть (dIN физаксон + dlc + cIN/MN
+    // дендриты + все синапсы). Дальнейшая обработка (дубль dlc через assembleNeuron +
+    // make_chain-морфология) ломала alternation — убрана. DebugNetwork = прямой
+    // потребитель Core-сети (морфология живёт в одном месте — в Core).
+    // ═══════════════════════════════════════════════════════════════
+    return;
+    // ═══════════════════════════════════════════════════════════════
     // dlc_MHR НЕЙРОНЫ: 2 шт. (L/R) — полная морфология из blueprint
     // (сома + AIS + аксон + дендрит с градиентами через assembleNeuron, Single Source).
     // CPG template не содержит dlc — добавляем через NeuronLibrary::Tadpole::dlc_MHR().
@@ -174,14 +181,15 @@ void generate_debug_tadpole_network(NetworkModel& model) {
             seg.length = len; seg.radius = r; seg.V_m = anchor_vm; seg.prev_V_m = anchor_vm;
             set_ions(seg);
             if (st == SegmentType::AXON) {
-                // Аксон: Nav1.2 (активное проведение ПД) + Kv1.1 + насос (NAV12_142.md:38)
-                seg.add_modifier(ModifierType::MOD_AXON_NAV12, 500.0f);
+                // Аксон: Nav1.2 dev (ПРОВЕДЕНИЕ ПД, density=2.03 как dIN_axon_mods cpg_config.h)
+                // + Kv1.1 + насос. Было MOD_AXON_NAV12 500 (плотность AIS — баг, шунтировал).
+                seg.add_modifier(ModifierType::MOD_NAV12DEV, 2.03f);
                 seg.add_modifier(ModifierType::MOD_KV11, 6.0f);
                 seg.add_modifier(ModifierType::MOD_PUMP_NAK, 1500.0f);
                 for (int m = 0; m < seg.modifier_count; m++)
-                    if (seg.modifiers[m].type == (uint8_t)ModifierType::MOD_AXON_NAV12) {
+                    if (seg.modifiers[m].type == (uint8_t)ModifierType::MOD_NAV12DEV) {
                         seg.modifiers[m].state[0] = 0.002f; // m_inf(rest)
-                        seg.modifiers[m].state[1] = 0.44f;  // h_inf(rest)
+                        seg.modifiers[m].state[1] = 0.94f;  // h доступен (проведение, V½_ина=−35)
                     }
             } else if (st == SegmentType::DENDRITE) {
                 // Дендрит: HCN1(Ih) + Kv4.2(A-type) + Ca-буфер/PMCA (NMDA-вход несёт Ca²⁺)
@@ -191,7 +199,7 @@ void generate_debug_tadpole_network(NetworkModel& model) {
                 seg.add_modifier(ModifierType::MOD_PMCA, 300.0f);
                 for (int m = 0; m < seg.modifier_count; m++) {
                     if (seg.modifiers[m].type == (uint8_t)ModifierType::MOD_HCN1)
-                        seg.modifiers[m].state[0] = 0.3f;
+                        seg.modifiers[m].state[0] = 0.082f;  // m_inf(−52, V½=−69) — 0.3 давал runaway/шунт
                     else if (seg.modifiers[m].type == (uint8_t)ModifierType::MOD_KV42) {
                         seg.modifiers[m].state[0] = 0.05f;
                         seg.modifiers[m].state[1] = 0.85f;
@@ -223,20 +231,14 @@ void generate_debug_tadpole_network(NetworkModel& model) {
         if (s.type != SegmentType::SOMA) continue;
 
         if (s.position.y >= 65.0f && s.position.y <= 76.0f) {
-            // dIN: вентральный аксон 8×40=320мкм → cIN/MN + 3 дорсальных дендрита
-            auto ax = make_chain(i, SegmentType::AXON, 0, -0.25f, -0.9f, 8, AXON_R, SEG_LEN, -70.0f);
-            dIN_axons[i] = ax;
-            // 3 дорсальных дендрита с разными латеральными углами (не перекрываются)
-            {auto dend = make_chain(i, SegmentType::DENDRITE,  0.25f, 0.5f,  0.20f, 1, DEND_R, DENDRITE_LEN, -67.0f);
-             for (auto did : dend) dIN_dends[i].push_back(did);}
-            {auto dend = make_chain(i, SegmentType::DENDRITE,  0.05f, 0.65f,-0.05f, 1, DEND_R, DENDRITE_LEN, -67.0f);
-             for (auto did : dend) dIN_dends[i].push_back(did);}
-            {auto dend = make_chain(i, SegmentType::DENDRITE, -0.20f, 0.45f, 0.25f, 1, DEND_R, DENDRITE_LEN, -67.0f);
-             for (auto did : dend) dIN_dends[i].push_back(did);}
+            // dIN: УНИПОЛЯРНЫЙ (Li 2001 «majority unipolar») — физический нисходящий аксон
+            // теперь в build_cpg (cpg_config.h), дубль в make_chain УБРАН.
+            dIN_dends[i];  // пустой ключ — пост-синапсы на сому (униполярный)
         } else if (s.position.y >= 40.0f && s.position.y <= 48.0f && s.position.z < 200.0f) {
             // cIN: перекрёст средней линии (2 сегм) + каудально (8×40=320мкм) + 1 дорсальный дендрит
             float lr_sign = (s.position.x < 0) ? 1.0f : -1.0f;
-            auto cross = make_chain(i, SegmentType::AXON, lr_sign * 1.5f, 0.1f, 0, 2, AXON_R, SEG_LEN, -70.0f);
+            auto cross = make_chain(i, SegmentType::AXON, lr_sign * 1.5f, 0.1f, 0, 2, AXON_R, SEG_LEN, -70.0f,
+                                    model.segments[i+1].id);  // от AIS
             auto caudal = make_chain(i, SegmentType::AXON, 0, -0.2f, -0.95f, 8, AXON_R, SEG_LEN, -70.0f,
                                      cross.empty() ? 0 : cross.back());
             for (auto id : cross) cIN_axons[i].push_back(id);
@@ -245,7 +247,8 @@ void generate_debug_tadpole_network(NetworkModel& model) {
             for (auto did : dend) cIN_dends[i].push_back(did);
         } else if (s.position.y >= 15.0f && s.position.y <= 25.0f) {
             // MN: вентральный выход в миотом (2 сегм) + вдоль миотома (6×40=240мкм) + 2 дорсальных дендрита
-            auto exit = make_chain(i, SegmentType::AXON, 0, -0.9f, 0.4f, 2, AXON_R, SEG_LEN, -70.0f);
+            auto exit = make_chain(i, SegmentType::AXON, 0, -0.9f, 0.4f, 2, AXON_R, SEG_LEN, -70.0f,
+                                   model.segments[i+1].id);  // от AIS
             auto myo = make_chain(i, SegmentType::AXON, 0, -0.4f, -0.9f, 6, AXON_R, SEG_LEN, -70.0f,
                                   exit.empty() ? 0 : exit.back());
             for (auto id : exit) mn_axons[i].push_back(id);
@@ -330,9 +333,10 @@ void generate_debug_tadpole_network(NetworkModel& model) {
         bool dlc_left = (model.segments[dlc_idx].position.x < 0);
         uint32_t pre = dlc_ax.back();  // дистальная аксонная терминаль dlc (с Cav2.1)
         for (auto& [din_idx, din_dends] : dIN_dends) {
-            if (din_dends.empty() || din_idx >= (uint32_t)model.segments.size()) continue;
+            if (din_idx >= (uint32_t)model.segments.size()) continue;
             if ((model.segments[din_idx].position.x < 0) != dlc_left) continue;
-            make_exc(pre, din_dends.front());
+            uint32_t post = din_dends.empty() ? model.segments[din_idx].id : din_dends.front();
+            make_exc(pre, post);  // униполярный dIN → пост = сома
             dlc_syns++;
         }
         for (auto& [cin_idx, cin_dends] : cIN_dends) {

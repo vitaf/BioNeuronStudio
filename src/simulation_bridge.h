@@ -12,6 +12,12 @@
 #include <mutex>
 #include <string>
 
+// Запас (headroom) capacity-pool при загрузке сети — для роста топологии отростков.
+// сегменты/связи/синапсы могут прирастать (NEW_SEGMENT) внутри тика.
+constexpr uint32_t kGrowthHeadroomSeg  = 4096;
+constexpr uint32_t kGrowthHeadroomConn = 4096;
+constexpr uint32_t kGrowthHeadroomSyn  = 4096;
+
 using GpuDeviceInfo = IpcBridge::GpuDeviceInfo;
 
 class SimulationBridge {
@@ -29,7 +35,7 @@ public:
     bool connectToDaemon();
 
     // ── Бэкенд CPU/GPU ──────────────────────────────────────────────────
-    enum class Backend { CPU, GPU_INTEL, GPU_CUDA, GPU_ALL, GPU = GPU_ALL };  // GPU = legacy alias for auto-select
+    enum class Backend { CPU, GPU, GPU_ALL };
     static const char* backendName(Backend b);
     void setBackend(Backend b);
     void setBackendAsync(Backend b);  // non-blocking, UI stays responsive
@@ -37,8 +43,6 @@ public:
     bool isBackendSwitchPending() const { return backend_switch_pending_; }
     Backend getPendingBackend() const { return pending_backend_; }
     bool isGpuAvailable() const;
-    bool isIntelAvailable() const;
-    bool isCudaAvailable()  const;
 
     bool loadNetwork(const char* filename);
     void start();
@@ -57,6 +61,8 @@ public:
     // Иначе — точное число тиков в секунду реального времени.
     void setSpeedMultiplier(float mult);    // 2.0=FAST, 1.0=NORMAL, 0.5=SLOW
     void setSpeedHz(float tick_hz);         // 2.0=2тик/с, 1.0=1тик/с, 0.5=1тик/2с, 0.2=1тик/5с
+    void setHeadless(bool h);               // headless-тест: убрать адаптивный сон sim-потока
+    void runTicksSync(uint32_t n);          // синхронный прогон n тиков (без потока/сна) — детерминированные тесты
     float getSpeedMultiplier() const;
     float getSpeedHz() const;
     void getSegmentsSnapshot(std::vector<SegmentSnapshot>& out);
@@ -159,20 +165,20 @@ private:
     bool simDataFromGpu_ = false;  // true → USM-память, нельзя delete[]
     uint8_t simMode_ = 0;
     uint32_t simNumSegments_ = 0;
+    uint32_t simNumConnections_ = 0;
     std::vector<uint32_t> spikeCount_;  // per-сегмент счётчик спайков (по индексу)
     std::vector<float> vmMax_;          // per-сегмент пик V_m (по индексу)
     std::vector<float> dvdtMax_;        // per-сегмент max dV/dt (по индексу)
     uint32_t simNumSynapses_ = 0;
     uint64_t simTickCounter_ = 0;  // счётчик тиков для Core (RNG seed)
-    float    dt_ms_ = 0.025f;      // шаг интегрирования (мс) — параметр, НЕ хардкод (0.025 стабильно для быстрых Na; 0.1 runaway)
+    float    dt_ms_ = 0.1f;      // шаг интегрирования (мс) — синк с Core (0.1); 0.025 давал 0 switches с физическим аксоном
     float    target_tick_hz_ = 0.0f;  // 0=use multiplier, >0=fixed Hz
     float    speed_multiplier_ = 1.0f;// множитель когда target_tick_hz_==0
+    bool     headless_ = false;       // true → sim-поток без адаптивного сна (тесты гоняют тики напрямую)
 
-    // GPU backend (два .so)
-    GpuBackendLib intel_lib_;
-    GpuBackendLib cuda_lib_;
-    std::atomic<bool> intel_available_{false};
-    std::atomic<bool> cuda_available_{false};
+    // GPU backend (один .so, acpp generic SSCP — cuda/ocl/omp выбирается рантаймом)
+    GpuBackendLib gpu_lib_;
+    std::atomic<bool> gpu_available_{false};
     std::thread gpu_init_thread_;
     std::atomic<bool> gpu_init_pending_{false};
     std::atomic<bool> gpu_init_done_{false};

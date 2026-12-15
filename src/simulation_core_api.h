@@ -15,6 +15,8 @@ typedef struct CoreData_Opaque* CoreData;
 
 // ── BION I/O ──────────────────────────────────────────────────────────
 CoreData core_load_bion(const char* filename);
+CoreData core_load_bion_capacity(const char* filename,
+                                 uint32_t seg_headroom, uint32_t conn_headroom, uint32_t syn_headroom);
 void     core_unload_bion(CoreData data);
 int      core_save_bion(const char* filename, CoreData data);
 
@@ -23,6 +25,9 @@ uint32_t core_num_segments(CoreData d);
 uint32_t core_num_synapses(CoreData d);
 uint32_t core_num_connections(CoreData d);
 uint32_t core_num_neurons(CoreData d);
+uint32_t core_seg_capacity(CoreData d);   // >= num_segments (запас для роста)
+uint32_t core_conn_capacity(CoreData d);  // >= num_connections
+uint32_t core_syn_capacity(CoreData d);   // >= num_synapses
 uint8_t  core_mode(CoreData d);
 int      core_synapse_size();       // sizeof(Synapse) — для pointer arithmetic
 
@@ -74,6 +79,7 @@ float    core_seg_length(void* seg);
 float    core_seg_radius(void* seg);
 uint32_t core_seg_neuron_id(void* seg);
 uint8_t  core_seg_segtype(void* seg);
+uint8_t  core_seg_deleted(void* seg);   // tombstone (reserved1[0]=1) — элиминация отростка
 double*  core_seg_intra_ions(void* seg);
 double*  core_seg_extra_ions(void* seg);
 float*   core_seg_intra_nt(void* seg);
@@ -138,6 +144,10 @@ void     core_init_consolidation(void* neurons, uint32_t num_neurons,
 void     core_start_consolidation(void* segments, uint32_t num_segments,
                                    void* synapses, uint32_t* num_synapses_ptr,
                                    uint32_t max_synapses, uint64_t* tick_counter);
+void     core_start_consolidation_growing(void* segments, uint32_t* num_segments, uint32_t max_segments,
+                                   void* connections, uint32_t* num_connections, uint32_t max_connections,
+                                   void* synapses, uint32_t* num_synapses, uint32_t max_synapses,
+                                   uint64_t* tick_counter);
 void     core_stop_consolidation();
 void     core_set_consolidation_interval(uint32_t ticks);
 uint32_t core_get_consolidation_interval();
@@ -157,6 +167,19 @@ void core_run_tick(void* segments, uint32_t num_segments,
                    void* ion_inj, void* ion_inj_count,
                    void* lig_inj, void* lig_inj_count,
                    void* mechano, void* mechano_count);
+
+// Рост топологии (v0.40+): счётчики по указателю + capacity — сегменты/связи/синапсы
+// могут прирастать (NEW_SEGMENT) и tombstone (REMOVE_SEGMENT) внутри тика.
+void core_run_tick_growing(void* segments, uint32_t* num_segments, uint32_t max_segments,
+                           void* connections, uint32_t* num_connections, uint32_t max_connections,
+                           void* synapses, uint32_t* num_synapses, uint32_t max_synapses,
+                           uint8_t mode, uint64_t* tick_count, float dt,
+                           void* stimuli, void* stimulus_count,
+                           void* vclamps, void* vclamp_count,
+                           void* ramps, void* ramp_count,
+                           void* ion_inj, void* ion_inj_count,
+                           void* lig_inj, void* lig_inj_count,
+                           void* mechano, void* mechano_count);
 
 // ── Core version ───────────────────────────────────────────────────────
 const char* core_version_string();

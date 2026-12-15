@@ -194,14 +194,14 @@ inline bool myelin_blocks_type(ModifierType type) {
 static const float NODE_RANVIER_LEN_UM = 1.5f;
 
 // ── Сборка полного нейрона (сома + AIS + аксон + дендриты) из NeuronBlueprint ──
-// Единая реализация для панели клеток и юнит-тестов. x_offset — смещение по X (размещение рядом).
-inline void assembleNeuron(NetworkModel& model, const NeuronBlueprint& bp, float x_offset) {
+// Единая реализация для панели клеток и юнит-тестов. position — положение сомы.
+inline void assembleNeuronAt(NetworkModel& model, const NeuronBlueprint& bp, const Vec3& position) {
     // Сома
     SegmentSnapshot soma;
     soma.id = 1;
     for (auto& seg : model.segments) if (seg.id >= soma.id) soma.id = seg.id + 1;
     soma.type = SegmentType::SOMA;
-    soma.position = {x_offset, 0, 0};
+    soma.position = position;
     soma.radius = bp.soma_radius_um;
     soma.length = bp.soma_radius_um * 2.0f;
     soma.direction = {0, 1, 0};
@@ -251,6 +251,10 @@ inline void assembleNeuron(NetworkModel& model, const NeuronBlueprint& bp, float
                 float norm = (bp.ais.count > 1) ? (float)i / (float)(bp.ais.count - 1) : 0.0f;
                 ais.add_modifier(bp.ais.modifiers[j].type,
                                  bp.ais.modifiers[j].density * gradient_profile(norm, bp.ais.modifiers[j].gradient, bp.ais.modifiers[j].form));
+            }
+            if (i == bp.ais.count - 1) {  // дистальный AIS-сегмент: Nav1.6 + β4 + Ankyrin-G (Hu 2009/Tian 2014)
+                for (int j = 0; j < bp.ais.distal_modifier_count; j++)
+                    ais.add_modifier(bp.ais.distal_modifiers[j].type, bp.ais.distal_modifiers[j].density);
             }
             model.segments.push_back(ais);
             IntraConnection conn; conn.id = model.connections.size() + 1;
@@ -360,4 +364,9 @@ inline void assembleNeuron(NetworkModel& model, const NeuronBlueprint& bp, float
     // Нейрон
     NeuronInfo neuron; neuron.id = soma.neuron_id;
     model.neurons.push_back(neuron);
+}
+
+// Обёртка: размещение рядом по X (легаси-сигнатура).
+inline void assembleNeuron(NetworkModel& model, const NeuronBlueprint& bp, float x_offset) {
+    assembleNeuronAt(model, bp, Vec3{x_offset, 0.0f, 0.0f});
 }

@@ -349,14 +349,11 @@ bool Application::Init() {
         SimulationBridge::Backend saved;
         switch (backend_val) {
             case 3:  saved = SimulationBridge::Backend::GPU_ALL; break;
-            case 2:  saved = SimulationBridge::Backend::GPU_CUDA; break;
-            case 1:  saved = SimulationBridge::Backend::GPU_INTEL; break;
+            case 2:
+            case 1:  saved = SimulationBridge::Backend::GPU; break;
             default: saved = SimulationBridge::Backend::CPU; break;
         }
-        if (saved == SimulationBridge::Backend::GPU_INTEL && !sim_bridge_.isIntelAvailable()) {
-            saved = SimulationBridge::Backend::CPU;
-        }
-        if (saved == SimulationBridge::Backend::GPU_CUDA  && !sim_bridge_.isCudaAvailable()) {
+        if (saved != SimulationBridge::Backend::CPU && !sim_bridge_.isGpuAvailable()) {
             saved = SimulationBridge::Backend::CPU;
         }
         if (saved == SimulationBridge::Backend::GPU_ALL) {
@@ -1965,7 +1962,9 @@ void Application::UpdateGUIFromSimulation() {
     for (size_t i = 0; i < liveSegments.size() && i < model_.segments.size(); i++) {
         model_.segments[i].V_m = liveSegments[i].V_m;
         memcpy(model_.segments[i].intra_ions, liveSegments[i].intra_ions, sizeof(liveSegments[i].intra_ions));
-        memcpy(model_.segments[i].neurotransmitters, liveSegments[i].neurotransmitters, sizeof(liveSegments[i].neurotransmitters));
+        float* nt_ptr = core_seg_nt_ptr(&liveSegments[i]);
+        model_.segments[i].neurotransmitters.resize(NT_COUNT);
+        for (int n = 0; n < NT_COUNT; n++) model_.segments[i].neurotransmitters[n] = nt_ptr[n];
         model_.segments[i].modifier_count = liveSegments[i].modifier_count;
         for (int j = 0; j < liveSegments[i].modifier_count; j++) {
             model_.segments[i].modifiers[j] = liveSegments[i].modifiers[j];
@@ -1982,8 +1981,9 @@ void Application::UpdateGUIFromSimulation() {
         model_.synapses[i].refractory = liveSynapses[i].refractory;
         model_.synapses[i].RRP = liveSynapses[i].RRP;
         model_.synapses[i].RRP_max = liveSynapses[i].RRP_max;
-        memcpy(model_.synapses[i].cleft_nt, liveSynapses[i].cleft_nt,
-               sizeof(liveSynapses[i].cleft_nt));
+        float* cleft = core_syn_cleft_nt(&liveSynapses[i]);
+        model_.synapses[i].cleft_nt.resize(NT_COUNT);
+        for (int n = 0; n < NT_COUNT; n++) model_.synapses[i].cleft_nt[n] = cleft[n];
         model_.synapses[i].pre_autoreceptor_count = liveSynapses[i].pre_autoreceptor_count;
         for (int j = 0; j < liveSynapses[i].pre_autoreceptor_count; j++)
             model_.synapses[i].pre_autoreceptors[j] = liveSynapses[i].pre_autoreceptors[j];
@@ -2426,22 +2426,13 @@ void Application::RenderMenuBar() {
                     UpdateGUIFromSimulation();
                     snprintf(status_text_, sizeof(status_text_), "%s", TR("status.msg.backend_switched_cpu"));
                 }
-                if (sim_bridge_.isIntelAvailable()) {
-                    bool is_intel = (cur == SimulationBridge::Backend::GPU_INTEL);
-                    if (ImGui::MenuItem("GPU Intel (oneAPI)", nullptr, &is_intel)) {
-                        sim_bridge_.setBackendAsync(SimulationBridge::Backend::GPU_INTEL);
+                if (sim_bridge_.isGpuAvailable()) {
+                    bool is_gpu = (cur == SimulationBridge::Backend::GPU);
+                    if (ImGui::MenuItem("GPU", nullptr, &is_gpu)) {
+                        sim_bridge_.setBackendAsync(SimulationBridge::Backend::GPU);
                         settings_.set_int(SettingsManager::KEY_SIM_BACKEND, 1);
                         UpdateGUIFromSimulation();
-                        snprintf(status_text_, sizeof(status_text_), "%s", TR("status.msg.backend_switched_intel"));
-                    }
-                }
-                if (sim_bridge_.isCudaAvailable()) {
-                    bool is_cuda = (cur == SimulationBridge::Backend::GPU_CUDA);
-                    if (ImGui::MenuItem("GPU NVIDIA (CUDA)", nullptr, &is_cuda)) {
-                        sim_bridge_.setBackendAsync(SimulationBridge::Backend::GPU_CUDA);
-                        settings_.set_int(SettingsManager::KEY_SIM_BACKEND, 2);
-                        UpdateGUIFromSimulation();
-                        snprintf(status_text_, sizeof(status_text_), "%s", TR("status.msg.backend_switched_cuda"));
+                        snprintf(status_text_, sizeof(status_text_), "%s", TR("status.msg.backend_switched_gpu"));
                     }
                 }
                 ImGui::EndMenu();
@@ -2772,8 +2763,7 @@ void Application::RenderToolbar() {
     // ── Кнопка переключения CPU/GPU (асинхронная, фоновая загрузка) ──
     if (sim_bridge_.isGpuAvailable() && sim_bridge_.isGpuInitDone()) {
         auto cur = sim_bridge_.getBackend();
-        bool has_intel = sim_bridge_.isIntelAvailable();
-        bool has_cuda  = sim_bridge_.isCudaAvailable();
+        bool has_gpu = sim_bridge_.isGpuAvailable();
         int gpu_n = sim_bridge_.gpuEntryCount();
         bool has_multi = (gpu_n > 1);
         // GPU All доступен также через оркестратор (≥2 GPU в кластере)
@@ -2798,20 +2788,11 @@ void Application::RenderToolbar() {
             next = sim_bridge_.getPendingBackend();
         } else {
             switch (cur) {
-                case SimulationBridge::Backend::GPU_INTEL:
-                    btn_color = ImVec4(0.0f, 0.4f, 0.8f, 1.0f);
-                    label = "GPU Intel";
-                    tooltip = has_intel ? "Intel GPU — icpx/oneAPI"
-                         : "Intel GPU НЕ НАЙДЕН! Используется CPU";
-                    next = has_cuda ? SimulationBridge::Backend::GPU_CUDA
-                         : can_gpu_all ? SimulationBridge::Backend::GPU_ALL
-                         : SimulationBridge::Backend::CPU;
-                    break;
-                case SimulationBridge::Backend::GPU_CUDA:
-                    btn_color = ImVec4(0.0f, 0.55f, 0.15f, 1.0f);
-                    label = "GPU NVIDIA";
-                    tooltip = has_cuda ? "NVIDIA GPU — nvcc/CUDA sm_75"
-                         : "NVIDIA GPU НЕ НАЙДЕН! Используется CPU";
+                case SimulationBridge::Backend::GPU:
+                    btn_color = ImVec4(0.0f, 0.45f, 0.7f, 1.0f);
+                    label = "GPU";
+                    tooltip = has_gpu ? "GPU — acpp generic SSCP (CUDA/OpenCL)"
+                         : "GPU НЕ НАЙДЕН! Используется CPU";
                     next = can_gpu_all ? SimulationBridge::Backend::GPU_ALL
                          : SimulationBridge::Backend::CPU;
                     break;
@@ -2819,7 +2800,7 @@ void Application::RenderToolbar() {
                     btn_color = ImVec4(0.45f, 0.0f, 0.65f, 1.0f);
                     label = "GPU All";
                     if (orch_available)
-                        tooltip = "Оркестратор: оба GPU параллельно";
+                        tooltip = "Оркестратор: все GPU параллельно";
                     else if (has_multi)
                         tooltip = "Все GPU последовательно\n(c) Оркестратор не подключён — нет параллельности";
                     else
@@ -2830,8 +2811,7 @@ void Application::RenderToolbar() {
                     btn_color = ImVec4(0.28f, 0.28f, 0.28f, 1.0f);
                     label = "CPU";
                     tooltip = "CPU — GCC (всегда доступен)";
-                    next = has_intel ? SimulationBridge::Backend::GPU_INTEL
-                         : has_cuda  ? SimulationBridge::Backend::GPU_CUDA
+                    next = has_gpu ? SimulationBridge::Backend::GPU
                          : SimulationBridge::Backend::CPU;
                     break;
             }
@@ -2870,9 +2850,8 @@ void Application::RenderToolbar() {
                     // Локальный путь
                     int save_val = 0;
                     switch (next) {
-                        case SimulationBridge::Backend::GPU_INTEL: save_val = 1; break;
-                        case SimulationBridge::Backend::GPU_CUDA:  save_val = 2; break;
-                        case SimulationBridge::Backend::GPU_ALL:   save_val = 3; break;
+                        case SimulationBridge::Backend::GPU:     save_val = 1; break;
+                        case SimulationBridge::Backend::GPU_ALL: save_val = 3; break;
                         default: save_val = 0; break;
                     }
                     settings_.set_int(SettingsManager::KEY_SIM_BACKEND, save_val);
@@ -2908,8 +2887,7 @@ void Application::RenderToolbar() {
             ImGui::TextDisabled("CPU");
             if (ImGui::IsItemHovered())
                 ImGui::SetTooltip("GPU-бэкенд недоступен.\n"
-                                  "Соберите libbiocore_gpu_backend_intel.so (icpx) и/или\n"
-                                  "libbiocore_gpu_backend_cuda.so (nvcc)\n"
+                                  "Соберите libbiocore_gpu_backend.so (acpp generic SSCP)\n"
                                   "и поместите рядом с бинарником.");
         }
     }
@@ -3675,8 +3653,7 @@ void Application::RenderSettingsDialog() {
         int item_vals[4];
         int n = 0;
         items[n] = "CPU"; item_vals[n] = 0; n++;
-        if (sim_bridge_.isIntelAvailable()) { items[n] = "GPU Intel (oneAPI)"; item_vals[n] = 1; n++; }
-        if (sim_bridge_.isCudaAvailable())  { items[n] = "GPU NVIDIA (CUDA)"; item_vals[n] = 2; n++; }
+        if (sim_bridge_.isGpuAvailable())   { items[n] = "GPU"; item_vals[n] = 1; n++; }
         if (sim_bridge_.isGpuAvailable())   { items[n] = "All available GPUs"; item_vals[n] = 3; n++; }
         int combo_idx = 0;
         for (int i = 0; i < n; i++) if (item_vals[i] == backend_val) { combo_idx = i; break; }
@@ -3689,9 +3666,9 @@ void Application::RenderSettingsDialog() {
             // Асинхронное применение
             SimulationBridge::Backend bk;
             switch (val) {
-                case 3:  bk = sim_bridge_.isIntelAvailable() ? SimulationBridge::Backend::GPU_INTEL : (sim_bridge_.isCudaAvailable() ? SimulationBridge::Backend::GPU_CUDA : SimulationBridge::Backend::CPU); break;
-                case 2:  bk = SimulationBridge::Backend::GPU_CUDA; break;
-                case 1:  bk = SimulationBridge::Backend::GPU_INTEL; break;
+                case 3:  bk = SimulationBridge::Backend::GPU_ALL; break;
+                case 2:
+                case 1:  bk = SimulationBridge::Backend::GPU; break;
                 default: bk = SimulationBridge::Backend::CPU; break;
             }
             sim_bridge_.setBackendAsync(bk);
@@ -5097,15 +5074,10 @@ void Application::Run() {
 
             ImGui::Separator();
 
-            // Intel backend status
-            ImGui::Text("Intel GPU: %s", sim_bridge_.isIntelAvailable() ? "загружен" : "недоступен");
-            if (sim_bridge_.isIntelAvailable())
-                ImGui::TextDisabled("  libbiocore_gpu_backend_intel.so (icpx/oneAPI)");
-
-            // NVIDIA backend status
-            ImGui::Text("NVIDIA GPU: %s", sim_bridge_.isCudaAvailable() ? "загружен" : "недоступен");
-            if (sim_bridge_.isCudaAvailable())
-                ImGui::TextDisabled("  libbiocore_gpu_backend_cuda.so (nvcc/CUDA sm_75)");
+            // GPU backend status
+            ImGui::Text("GPU: %s", sim_bridge_.isGpuAvailable() ? "загружен" : "недоступен");
+            if (sim_bridge_.isGpuAvailable())
+                ImGui::TextDisabled("  libbiocore_gpu_backend.so (acpp generic SSCP)");
 
             if (!sim_bridge_.isGpuAvailable()) {
                 ImGui::TextDisabled("Сборка GPU: cmake .. && make в BioNeuronCore/build");
@@ -5507,10 +5479,10 @@ void Application::setupMcpCallbacks() {
             if (sub == "pause") { sim_bridge_.pause(); return true; }
             if (sub == "backend" && cmd.arr_size() >= 3) {
                 std::string be = cmd[2].as_string();
-                if (be == "cpu")       sim_bridge_.setBackend(SimulationBridge::Backend::CPU);
-                if (be == "gpu_intel") sim_bridge_.setBackend(SimulationBridge::Backend::GPU_INTEL);
-                if (be == "gpu_cuda")  sim_bridge_.setBackend(SimulationBridge::Backend::GPU_CUDA);
-                if (be == "gpu_all")   sim_bridge_.setBackend(SimulationBridge::Backend::GPU_ALL);
+                if (be == "cpu")     sim_bridge_.setBackend(SimulationBridge::Backend::CPU);
+                if (be == "gpu")     sim_bridge_.setBackend(SimulationBridge::Backend::GPU);
+                if (be == "gpu_intel" || be == "gpu_cuda") sim_bridge_.setBackend(SimulationBridge::Backend::GPU);
+                if (be == "gpu_all") sim_bridge_.setBackend(SimulationBridge::Backend::GPU_ALL);
                 return true;
             }
         }

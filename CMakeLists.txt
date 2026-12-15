@@ -112,6 +112,8 @@ set(BION_SOURCES
     src/test_subjects/tadpole/tadpole_habitat_3d.cpp
     src/test_subjects/tadpole/tadpole_emulation.cpp
     src/test_subjects/tadpole/tadpole_myotome.cpp
+    # Test Subjects / Drosophila
+    src/test_subjects/drosophila/drosophila_body_3d.cpp
     # Система обновлений
     src/update_checker.cpp
     src/update_dialog.cpp
@@ -131,7 +133,7 @@ set(BION_SOURCES
 set(BION_HEADERS
     src/app.h
     src/data_model.h
-    src/bion_format.h
+    src/bion_format_studio.h
     src/viewport_3d.h
     src/color_maps.h
     src/simulation_bridge.h
@@ -174,7 +176,7 @@ add_library(bion_core STATIC
     src/i18n.cpp
     src/modifier_params.cpp
     src/data_model.h
-    src/bion_format.h
+    src/bion_format_studio.h
     src/color_maps.h
     src/serialization.h
     src/swc_parser.h
@@ -278,7 +280,7 @@ add_executable(gen_tadpole_network utilities/gen_tadpole_network.cpp
     src/test_subjects/tadpole/tadpole_cpg_bridge.cpp
     src/test_subjects/tadpole/tadpole_types.h
 )
-target_link_libraries(gen_tadpole_network PRIVATE bion_core)
+target_link_libraries(gen_tadpole_network PRIVATE bion_core ${BIOCORE_BUILD_DIR}/libbiocore_gcc.a)
 target_include_directories(gen_tadpole_network PRIVATE ${CMAKE_CURRENT_SOURCE_DIR} ${BIOCORE_DIR}/include)
 target_compile_options(gen_tadpole_network PRIVATE -O2 -Wall)
 
@@ -297,17 +299,12 @@ if(BION_BUILD_TESTS)
     add_subdirectory(tests)
 endif()
 
-# Копируем GPU backend .so из Core build (если собраны)
+# Копируем GPU backend .so из Core build (если собран — SYCL может быть недоступен в CI)
 add_custom_command(TARGET BioNeuronStudio POST_BUILD
-    COMMAND ${CMAKE_COMMAND} -E copy_if_different
-        ${BIOCORE_BUILD_DIR}/libbiocore_gpu_backend_intel.so
-        $<TARGET_FILE_DIR:BioNeuronStudio>/libbiocore_gpu_backend_intel.so
-)
-add_custom_command(TARGET BioNeuronStudio POST_BUILD
-    COMMAND test -f ${BIOCORE_BUILD_DIR}/libbiocore_gpu_backend_cuda.so &&
+    COMMAND test -f ${BIOCORE_BUILD_DIR}/libbiocore_gpu_backend.so &&
         ${CMAKE_COMMAND} -E copy_if_different
-        ${BIOCORE_BUILD_DIR}/libbiocore_gpu_backend_cuda.so
-        $<TARGET_FILE_DIR:BioNeuronStudio>/libbiocore_gpu_backend_cuda.so
+        ${BIOCORE_BUILD_DIR}/libbiocore_gpu_backend.so
+        $<TARGET_FILE_DIR:BioNeuronStudio>/libbiocore_gpu_backend.so
         || true
 )
 # Копируем i18n JSON в build (загружаются из директории рядом с бинарником)
@@ -324,28 +321,15 @@ add_custom_command(TARGET BioNeuronStudio POST_BUILD
         ${CMAKE_SOURCE_DIR}/i18n/zh.json
         $<TARGET_FILE_DIR:BioNeuronStudio>/i18n/zh.json
 )
-# Копируем файлы лицензии/дисклеймера (3 языка) из installs/
+# Копируем файлы лицензии/дисклеймера (3 языка) из installs/ — УСЛОВНО:
+# installs/ не в git, поэтому в CI-клоне репо файлов может не быть (не ошибка).
 add_custom_command(TARGET BioNeuronStudio POST_BUILD
-    COMMAND ${CMAKE_COMMAND} -E make_directory
-        $<TARGET_FILE_DIR:BioNeuronStudio>/license
-    COMMAND ${CMAKE_COMMAND} -E copy_if_different
-        ${CMAKE_SOURCE_DIR}/../installs/license/license_ru.txt
-        $<TARGET_FILE_DIR:BioNeuronStudio>/license/license_ru.txt
-    COMMAND ${CMAKE_COMMAND} -E copy_if_different
-        ${CMAKE_SOURCE_DIR}/../installs/license/license_en.txt
-        $<TARGET_FILE_DIR:BioNeuronStudio>/license/license_en.txt
-    COMMAND ${CMAKE_COMMAND} -E copy_if_different
-        ${CMAKE_SOURCE_DIR}/../installs/license/license_zh.txt
-        $<TARGET_FILE_DIR:BioNeuronStudio>/license/license_zh.txt
-    COMMAND ${CMAKE_COMMAND} -E make_directory
-        $<TARGET_FILE_DIR:BioNeuronStudio>/disclaimer
-    COMMAND ${CMAKE_COMMAND} -E copy_if_different
-        ${CMAKE_SOURCE_DIR}/../installs/disclaimer/disclaimer_ru.txt
-        $<TARGET_FILE_DIR:BioNeuronStudio>/disclaimer/disclaimer_ru.txt
-    COMMAND ${CMAKE_COMMAND} -E copy_if_different
-        ${CMAKE_SOURCE_DIR}/../installs/disclaimer/disclaimer_en.txt
-        $<TARGET_FILE_DIR:BioNeuronStudio>/disclaimer/disclaimer_en.txt
-    COMMAND ${CMAKE_COMMAND} -E copy_if_different
-        ${CMAKE_SOURCE_DIR}/../installs/disclaimer/disclaimer_zh.txt
-        $<TARGET_FILE_DIR:BioNeuronStudio>/disclaimer/disclaimer_zh.txt
+    COMMAND ${CMAKE_COMMAND} -E make_directory ${CMAKE_BINARY_DIR}/license
+    COMMAND ${CMAKE_COMMAND} -E make_directory ${CMAKE_BINARY_DIR}/disclaimer
+    COMMAND test -f ${CMAKE_SOURCE_DIR}/../installs/license/license_ru.txt && cp ${CMAKE_SOURCE_DIR}/../installs/license/license_ru.txt ${CMAKE_BINARY_DIR}/license/ || true
+    COMMAND test -f ${CMAKE_SOURCE_DIR}/../installs/license/license_en.txt && cp ${CMAKE_SOURCE_DIR}/../installs/license/license_en.txt ${CMAKE_BINARY_DIR}/license/ || true
+    COMMAND test -f ${CMAKE_SOURCE_DIR}/../installs/license/license_zh.txt && cp ${CMAKE_SOURCE_DIR}/../installs/license/license_zh.txt ${CMAKE_BINARY_DIR}/license/ || true
+    COMMAND test -f ${CMAKE_SOURCE_DIR}/../installs/disclaimer/disclaimer_ru.txt && cp ${CMAKE_SOURCE_DIR}/../installs/disclaimer/disclaimer_ru.txt ${CMAKE_BINARY_DIR}/disclaimer/ || true
+    COMMAND test -f ${CMAKE_SOURCE_DIR}/../installs/disclaimer/disclaimer_en.txt && cp ${CMAKE_SOURCE_DIR}/../installs/disclaimer/disclaimer_en.txt ${CMAKE_BINARY_DIR}/disclaimer/ || true
+    COMMAND test -f ${CMAKE_SOURCE_DIR}/../installs/disclaimer/disclaimer_zh.txt && cp ${CMAKE_SOURCE_DIR}/../installs/disclaimer/disclaimer_zh.txt ${CMAKE_BINARY_DIR}/disclaimer/ || true
 )

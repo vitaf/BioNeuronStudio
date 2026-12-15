@@ -173,11 +173,9 @@ static bool loadGpuBackendLib(SimulationBridge::GpuBackendLib& lib, const char* 
 // ── Статическое GPU-состояние (один раз на процесс) ─────────────────
 // Все экземпляры SimulationBridge разделяют GPU-бекенды.
 // Это предотвращает повторную загрузку .so и гонки между тестами.
-static SimulationBridge::GpuBackendLib s_intel_lib;
-static SimulationBridge::GpuBackendLib s_cuda_lib;
+static SimulationBridge::GpuBackendLib s_gpu_lib;
 static std::vector<SimulationBridge::GpuEntry> s_gpu_entries;
-static std::atomic<bool> s_intel_available{false};
-static std::atomic<bool> s_cuda_available{false};
+static std::atomic<bool> s_gpu_available{false};
 static std::atomic<bool> s_gpu_init_done{false};
 static std::once_flag s_gpu_init_once;
 
@@ -201,32 +199,28 @@ void SimulationBridge::initGpuBackend(const char* core_build_path) {
             search_paths[npaths++] = "/opt/mindcopy/lib";  // installed package
             search_paths[npaths++] = "";
 
-            s_intel_available = loadGpuBackendLib(s_intel_lib, "libbiocore_gpu_backend_intel.so",
-                                                  search_paths, npaths);
-            s_cuda_available = loadGpuBackendLib(s_cuda_lib, "libbiocore_gpu_backend_cuda.so",
-                                                 search_paths, npaths);
+            s_gpu_available = loadGpuBackendLib(s_gpu_lib, "libbiocore_gpu_backend.so",
+                                                search_paths, npaths);
 
             s_gpu_entries.clear();
-            auto enum_devices = [](GpuBackendLib& lib) {
-                if (!lib.device_count_ || !lib.get_device_info_) return;
-                int ndev = lib.device_count_();
-                for (int i = 0; i < ndev; i++) {
-                    GpuDeviceInfo info; memset(&info, 0, sizeof(info));
-                    if (lib.get_device_info_(i, &info) == 0 && !info.is_cpu) {
-                        s_gpu_entries.push_back({info, &lib, i});
+            if (s_gpu_available) {
+                auto& lib = s_gpu_lib;
+                if (lib.device_count_ && lib.get_device_info_) {
+                    int ndev = lib.device_count_();
+                    for (int i = 0; i < ndev; i++) {
+                        GpuDeviceInfo info; memset(&info, 0, sizeof(info));
+                        if (lib.get_device_info_(i, &info) == 0 && !info.is_cpu) {
+                            s_gpu_entries.push_back({info, &lib, i});
+                        }
                     }
                 }
-            };
-            if (s_intel_available) enum_devices(s_intel_lib);
-            if (s_cuda_available)  enum_devices(s_cuda_lib);
+            }
 
-            LOG("info", "GPU init complete: Intel=%s CUDA=%s devices=%d",
-                s_intel_available.load() ? "YES" : "NO",
-                s_cuda_available.load() ? "YES" : "NO",
+            LOG("info", "GPU init complete: available=%s devices=%d",
+                s_gpu_available.load() ? "YES" : "NO",
                 (int)s_gpu_entries.size());
-            CONSOLE("[studio] GPU: Intel=%s NVIDIA=%s (%d devices)",
-                s_intel_available.load() ? "YES" : "NO",
-                s_cuda_available.load() ? "YES" : "NO",
+            CONSOLE("[studio] GPU: available=%s (%d devices)",
+                s_gpu_available.load() ? "YES" : "NO",
                 (int)s_gpu_entries.size());
 
             s_gpu_init_done = true;
@@ -238,38 +232,32 @@ void SimulationBridge::initGpuBackend(const char* core_build_path) {
     gpu_init_done_ = s_gpu_init_done.load();
     gpu_init_pending_ = false;
     if (gpu_init_done_) {
-        intel_lib_ = s_intel_lib;
-        cuda_lib_ = s_cuda_lib;
+        gpu_lib_ = s_gpu_lib;
         gpu_entries_ = s_gpu_entries;
-        intel_available_ = s_intel_available.load();
-        cuda_available_ = s_cuda_available.load();
+        gpu_available_ = s_gpu_available.load();
     }
 }
 
 bool SimulationBridge::isGpuInitPending() const { return gpu_init_pending_; }
-bool SimulationBridge::isGpuAvailable() const { return s_intel_available || s_cuda_available; }
+bool SimulationBridge::isGpuAvailable() const { return s_gpu_available; }
 bool SimulationBridge::isGpuInitDone()    const { return s_gpu_init_done.load(); }
-bool SimulationBridge::isIntelAvailable()  const { return s_intel_available.load(); }
-bool SimulationBridge::isCudaAvailable()   const { return s_cuda_available.load(); }
 int  SimulationBridge::gpuEntryCount()    const { return (int)s_gpu_entries.size(); }
 
 const char* SimulationBridge::backendName(Backend b) {
     switch (b) {
-        case Backend::GPU_INTEL: return "GPU Intel";
-        case Backend::GPU_CUDA:  return "GPU NVIDIA";
-        case Backend::GPU_ALL:   return "GPU (All)";
-        default:                 return "CPU";
+        case Backend::GPU:     return "GPU";
+        case Backend::GPU_ALL: return "GPU (All)";
+        default:               return "CPU";
     }
 }
 
 SimulationBridge::GpuBackendLib* SimulationBridge::activeGpuBackend() {
     switch (backend_.load()) {
-        case Backend::GPU_INTEL: return s_intel_available.load() ? &s_intel_lib : nullptr;
-        case Backend::GPU_CUDA:  return s_cuda_available.load() ? &s_cuda_lib : nullptr;
+        case Backend::GPU:
         case Backend::GPU_ALL:
-            // GPU_ALL: возвращаем первый доступный (для simData_ pointer)
+            // возвращаем первый доступный (для simData_ pointer)
             if (!s_gpu_entries.empty()) return s_gpu_entries[0].backend;
-            return s_intel_available.load() ? &s_intel_lib : (s_cuda_available.load() ? &s_cuda_lib : nullptr);
+            return s_gpu_available.load() ? &s_gpu_lib : nullptr;
         default: return nullptr;
     }
 }
@@ -298,8 +286,7 @@ SimulationBridge::~SimulationBridge() {
     }
     gpu_all_slots_.clear();
     if (gpu_init_thread_.joinable()) gpu_init_thread_.join();
-    intel_lib_.sim_obj = nullptr;  // leak — OS cleanup
-    cuda_lib_.sim_obj = nullptr;   // leak — OS cleanup
+    gpu_lib_.sim_obj = nullptr;  // leak — OS cleanup
 }
 
 bool SimulationBridge::loadNetwork(const char* filename) {
@@ -406,8 +393,8 @@ bool SimulationBridge::loadNetwork(const char* filename) {
             simDataFromGpu_ = true;
         }
     } else {
-        // CPU путь
-        data = core_load_bion(filename);
+        // CPU путь — с запасом (capacity-pool) для роста топологии отростков.
+        data = core_load_bion_capacity(filename, kGrowthHeadroomSeg, kGrowthHeadroomConn, kGrowthHeadroomSyn);
         simDataFromGpu_ = false;
     }
 
@@ -419,6 +406,7 @@ bool SimulationBridge::loadNetwork(const char* filename) {
     simData_ = data;
     simMode_ = core_mode(data);
     simNumSegments_ = core_num_segments(data);
+    simNumConnections_ = core_num_connections(data);
     simNumSynapses_ = core_num_synapses(data);
     // GPU-прогрев: первый kernel запуск включает JIT-компиляцию (>100ms).
     // run_tick без перезагрузки — симуляция уже в правильном состоянии.
@@ -446,24 +434,24 @@ bool SimulationBridge::loadNetwork(const char* filename) {
         void* neurons_ptr = core_neurons_ptr(data);
         // Ядра создаются в Core через API — временно аллоцируем на хосте.
         // Смещения полей синхронизированы с struct Nucleus (types.h) и NucleusToSnapshot (nucleus_converter.h).
-        // sizeof(Nucleus) = 412 = core_nucleus_size() (GENE_COUNT=46, static_assert в types.h).
+        // sizeof(Nucleus) = 52 (v15 sparse: gene_offset/gene_count, гены в SoA g_gene_storage).
         static std::vector<uint8_t> nuclei_buf;
-        nuclei_buf.resize(num_neurons * 412); // sizeof(Nucleus) = 412 (GENE_COUNT=46, BION v7)
+        nuclei_buf.resize(num_neurons * core_nucleus_size());
         memset(nuclei_buf.data(), 0, nuclei_buf.size());
         // Инициализируем ядра значениями по умолчанию
         for (uint32_t i = 0; i < num_neurons; i++) {
-            uint8_t* nuc = nuclei_buf.data() + i * 412;
+            uint8_t* nuc = nuclei_buf.data() + i * core_nucleus_size();
             *(uint32_t*)(nuc + 0)  = i;     // neuron_id (используем индекс)
             *(uint8_t*)(nuc + 4)   = 1;     // enabled
             *(uint8_t*)(nuc + 5)   = 3;     // consolidation_mode = both
-            *(float*)(nuc + 404)   = 0.5f;  // amino_acid_level (offset 404)
+            *(float*)(nuc + 44)    = 0.5f;  // amino_acid_level (offset 44 в sparse Nucleus 52б)
         }
         core_init_consolidation(neurons_ptr, num_neurons,
                                 nuclei_buf.data(), num_neurons);
 
-        // Сохраняем исходное состояние ядер для сброса генов (sizeof(Nucleus)=412, GENE_COUNT=46)
-        initial_nuclei_.resize(num_neurons * 412);
-        memcpy(initial_nuclei_.data(), nuclei_buf.data(), num_neurons * 412);
+        // Сохраняем исходное состояние ядер для сброса генов (sizeof(Nucleus)=52, v15 sparse)
+        initial_nuclei_.resize(num_neurons * core_nucleus_size());
+        memcpy(initial_nuclei_.data(), nuclei_buf.data(), num_neurons * core_nucleus_size());
     }
 
     copyToGuiBuffers();
@@ -508,9 +496,10 @@ void SimulationBridge::start() {
     // Запуск консолидации (CPU + GPU)
     // USM-память доступна с CPU — consolidation-поток читает modifier state между тиками.
     // GPU-ядро завершается до q.wait(), гонки с consolidation-сканом нет.
-    core_start_consolidation(core_segments_ptr(simData_), simNumSegments_,
-                              core_synapses_ptr(simData_), &simNumSynapses_,
-                              simNumSynapses_ * 2, &simTickCounter_);
+    core_start_consolidation_growing(core_segments_ptr(simData_), &simNumSegments_, core_seg_capacity(simData_),
+                              core_connections_ptr(simData_), &simNumConnections_, core_conn_capacity(simData_),
+                              core_synapses_ptr(simData_), &simNumSynapses_, core_syn_capacity(simData_),
+                              &simTickCounter_);
 
     simThread = std::thread(&SimulationBridge::simulationLoop, this);
 }
@@ -571,6 +560,19 @@ void SimulationBridge::setSpeedMultiplier(float mult) {
 void SimulationBridge::setSpeedHz(float tick_hz) {
     target_tick_hz_ = tick_hz;  // fixed-Hz mode
 }
+void SimulationBridge::setHeadless(bool h) {
+    headless_ = h;  // headless-тест: sim-поток крутит тики без адаптивного сна
+}
+void SimulationBridge::runTicksSync(uint32_t n) {
+    // Синхронный прогон n тиков напрямую (без sim-потока и адаптивного сна).
+    // Для детерминированных тестов (test_cpg_template): стимулы применяются внутри
+    // core_run_tick по simTickCounter_, читать V_m можно сразу после.
+    if (!simData_ || simNumSegments_ == 0) return;
+    for (uint32_t t = 0; t < n; t++) {
+        simulateOneTick();
+    }
+    currentTick.store((uint32_t)simTickCounter_);
+}
 float SimulationBridge::getSpeedMultiplier() const {
     return target_tick_hz_ > 0.0f ? target_tick_hz_ / 960.0f : speed_multiplier_;
 }
@@ -578,14 +580,9 @@ float SimulationBridge::getSpeedHz() const { return target_tick_hz_; }
 
 void SimulationBridge::setBackend(Backend b) {
     if (b == backend_) return;
-    // Legacy alias: GPU → первый доступный GPU
-    if (b == Backend::GPU) {
-        b = s_intel_available.load() ? Backend::GPU_INTEL : (s_cuda_available.load() ? Backend::GPU_CUDA : Backend::CPU);
-        if (b == Backend::CPU) return;  // no GPU available
-    }
     // Проверка доступности
-    if (b == Backend::GPU_INTEL && !s_intel_available.load()) return;
-    if (b == Backend::GPU_CUDA  && !s_cuda_available.load()) return;
+    if (b != Backend::CPU && !s_gpu_available.load()) return;
+    if (b == Backend::GPU_ALL && s_gpu_entries.empty()) return;
     LOG("info", "BACKEND SWITCH: %s -> %s", backendName(backend_.load()), backendName(b));
     CONSOLE("[studio] BACKEND SWITCH: %s -> %s", backendName(backend_.load()), backendName(b));
     bool was_running = running;
@@ -607,8 +604,7 @@ void SimulationBridge::setBackendAsync(Backend b) {
     Backend target = b;
     // GPU_ALL: остаётся как есть — activeGpuBackend() резолвит при тике
     if (target == backend_) return;
-    if (target == Backend::GPU_INTEL && !s_intel_available) return;
-    if (target == Backend::GPU_CUDA  && !s_cuda_available) return;
+    if (target != Backend::CPU && !s_gpu_available) return;
     if (target == Backend::GPU_ALL   && s_gpu_entries.empty()) return;
 
     pending_backend_ = target;
@@ -657,13 +653,14 @@ float SimulationBridge::getSegmentVm(uint32_t id) {
 
 void SimulationBridge::enableSpikeCount() {
     if (!simData_ || simNumSegments_ == 0) return;
-    spikeCount_.assign(simNumSegments_, 0);
-    core_enable_spike_count(spikeCount_.data(), simNumSegments_);
+    uint32_t cap = core_seg_capacity(simData_);  // запас для роста топологии
+    spikeCount_.assign(cap, 0);
+    core_enable_spike_count(spikeCount_.data(), cap);
 }
 
 uint32_t SimulationBridge::getSpikeCount(uint32_t id) {
     std::lock_guard<std::mutex> lock(dataMutex);
-    if (!simData_ || simNumSegments_ == 0 || spikeCount_.size() != simNumSegments_) return 0;
+    if (!simData_ || simNumSegments_ == 0 || spikeCount_.size() < simNumSegments_) return 0;
     void* segs = core_segments_ptr(simData_);
     size_t seg_sz = core_seg_size();
     for (uint32_t i = 0; i < simNumSegments_; i++) {
@@ -675,13 +672,14 @@ uint32_t SimulationBridge::getSpikeCount(uint32_t id) {
 
 void SimulationBridge::enableVmMax() {
     if (!simData_ || simNumSegments_ == 0) return;
-    vmMax_.assign(simNumSegments_, -200.0f);
-    core_enable_vm_max(vmMax_.data(), simNumSegments_);
+    uint32_t cap = core_seg_capacity(simData_);
+    vmMax_.assign(cap, -200.0f);
+    core_enable_vm_max(vmMax_.data(), cap);
 }
 
 float SimulationBridge::getVmMax(uint32_t id) {
     std::lock_guard<std::mutex> lock(dataMutex);
-    if (!simData_ || simNumSegments_ == 0 || vmMax_.size() != simNumSegments_) return -200.0f;
+    if (!simData_ || simNumSegments_ == 0 || vmMax_.size() < simNumSegments_) return -200.0f;
     void* segs = core_segments_ptr(simData_);
     size_t seg_sz = core_seg_size();
     for (uint32_t i = 0; i < simNumSegments_; i++) {
@@ -693,13 +691,14 @@ float SimulationBridge::getVmMax(uint32_t id) {
 
 void SimulationBridge::enableDvdtMax() {
     if (!simData_ || simNumSegments_ == 0) return;
-    dvdtMax_.assign(simNumSegments_, 0.0f);
-    core_enable_dvdt_max(dvdtMax_.data(), simNumSegments_);
+    uint32_t cap = core_seg_capacity(simData_);
+    dvdtMax_.assign(cap, 0.0f);
+    core_enable_dvdt_max(dvdtMax_.data(), cap);
 }
 
 float SimulationBridge::getDvdtMax(uint32_t id) {
     std::lock_guard<std::mutex> lock(dataMutex);
-    if (!simData_ || simNumSegments_ == 0 || dvdtMax_.size() != simNumSegments_) return 0.0f;
+    if (!simData_ || simNumSegments_ == 0 || dvdtMax_.size() < simNumSegments_) return 0.0f;
     void* segs = core_segments_ptr(simData_);
     size_t seg_sz = core_seg_size();
     for (uint32_t i = 0; i < simNumSegments_; i++) {
@@ -877,15 +876,15 @@ void SimulationBridge::startConsolidation() {
     uint32_t num_neurons = core_num_neurons(simData_);
     if (num_neurons == 0 || initial_nuclei_.empty()) return;
     void* segments = core_segments_ptr(simData_);
+    void* connections = core_connections_ptr(simData_);
     void* synapses = core_synapses_ptr(simData_);
     void* neurons = core_neurons_ptr(simData_);
-    uint32_t num_synapses = core_num_synapses(simData_);
     core_init_consolidation(neurons, num_neurons, initial_nuclei_.data(), num_neurons);
-    // tick_counter передаётся как указатель на simTickCounter_ (uint64_t)
-    // но функция ожидает uint64_t*. Используем временную переменную.
-    uint64_t tick = 0;
-    core_start_consolidation(segments, core_num_segments(simData_),
-                             synapses, &num_synapses, 1024, &tick);
+    // Growing-версия: счётчики по указателю + capacity (рост топологии).
+    core_start_consolidation_growing(segments, &simNumSegments_, core_seg_capacity(simData_),
+                              connections, &simNumConnections_, core_conn_capacity(simData_),
+                              synapses, &simNumSynapses_, core_syn_capacity(simData_),
+                              &simTickCounter_);
 }
 
 void SimulationBridge::stopConsolidation() {
@@ -897,9 +896,15 @@ void SimulationBridge::copyToGuiBuffers() {
     if (!simData_) return;
     std::lock_guard<std::mutex> lock(dataMutex);
 
-    segmentBuffer.resize(simNumSegments_);
+    // Пропускаем tombstone-сегменты (элиминация, reserved1[0]=1) — компакт по живым.
+    segmentBuffer.clear();
+    segmentBuffer.reserve(simNumSegments_);
     for (uint32_t i = 0; i < simNumSegments_; i++) {
-        coreToSnapshot(simData_, i, segmentBuffer[i]);
+        void* seg = (char*)core_segments_ptr(simData_) + i * core_seg_size();
+        if (core_seg_deleted(seg)) continue;
+        SegmentSnapshot snap;
+        coreToSnapshot(simData_, i, snap);
+        segmentBuffer.push_back(snap);
     }
 
     synapseBuffer.resize(simNumSynapses_);
@@ -998,19 +1003,23 @@ void SimulationBridge::simulationLoop() {
         stepRequested = false;
         lastTime = tick_end;
 
-        // Адаптивный сон: не менее 50% duty cycle для sim-потока (U7 fix)
-        int sleep_ms;
-        if (hz > 0.0f) {
-            int target_frame_ms = (int)(1000.0f / hz);
-            sleep_ms = target_frame_ms - work_ms;
-            if (sleep_ms < 10) sleep_ms = 10;
-            if (sleep_ms > 5000) sleep_ms = 5000;
-        } else {
-            sleep_ms = work_ms;  // sleep = work_time → 50% CPU max
-            if (sleep_ms < 16) sleep_ms = 16;
-            if (sleep_ms > 500) sleep_ms = 500;
+        // Адаптивный сон: не менее 50% duty cycle для sim-потока (U7 fix).
+        // Headless-тест (test_cpg_template) гоняет тики напрямую — сон убираем,
+        // иначе sim-поток ~60 тиков/с не успевает дойти до спайка (tick 180) за окно теста.
+        if (!headless_) {
+            int sleep_ms;
+            if (hz > 0.0f) {
+                int target_frame_ms = (int)(1000.0f / hz);
+                sleep_ms = target_frame_ms - work_ms;
+                if (sleep_ms < 10) sleep_ms = 10;
+                if (sleep_ms > 5000) sleep_ms = 5000;
+            } else {
+                sleep_ms = work_ms;  // sleep = work_time → 50% CPU max
+                if (sleep_ms < 16) sleep_ms = 16;
+                if (sleep_ms > 500) sleep_ms = 500;
+            }
+            std::this_thread::sleep_for(std::chrono::milliseconds(sleep_ms));
         }
-        std::this_thread::sleep_for(std::chrono::milliseconds(sleep_ms));
     }
     running = false;
     LOG("info", "KERNEL THREAD EXIT: tick=%u", (uint32_t)simTickCounter_);
@@ -1098,9 +1107,9 @@ void SimulationBridge::simulateOneTick() {
         void *stim, *stim_cnt, *vcl, *vcl_cnt, *rmp, *rmp_cnt, *ion, *ion_cnt, *lig, *lig_cnt, *mech, *mech_cnt;
         core_get_stimulus_buffers(&stim, &stim_cnt, &vcl, &vcl_cnt, &rmp, &rmp_cnt,
                                    &ion, &ion_cnt, &lig, &lig_cnt, &mech, &mech_cnt);
-        core_run_tick(core_segments_ptr(simData_), simNumSegments_,
-                      core_connections_ptr(simData_), core_num_connections(simData_),
-                      core_synapses_ptr(simData_), simNumSynapses_,
+        core_run_tick_growing(core_segments_ptr(simData_), &simNumSegments_, core_seg_capacity(simData_),
+                      core_connections_ptr(simData_), &simNumConnections_, core_conn_capacity(simData_),
+                      core_synapses_ptr(simData_), &simNumSynapses_, core_syn_capacity(simData_),
                       simMode_, &simTickCounter_, dt,
                       stim, stim_cnt, vcl, vcl_cnt, rmp, rmp_cnt,
                       ion, ion_cnt, lig, lig_cnt, mech, mech_cnt);

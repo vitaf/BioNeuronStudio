@@ -154,14 +154,6 @@ int studio_load_bion(const char* filename, NetworkModel* model, std::string& err
         return -7;
     }
 
-    // Валидация количества элементов
-    if (header.num_segments > 100000 || header.num_intra_connections > 1000000
-        || header.num_synapses > 1000000 || header.num_neurons > 100000) {
-        error_msg = "Слишком много элементов в файле";
-        delete[] buffer;
-        return -8;
-    }
-
     // Смещения в буфере
     size_t off = header_size;
     BionNeuron*         neurons    = (BionNeuron*)(buffer + off);
@@ -241,8 +233,10 @@ int studio_load_bion(const char* filename, NetworkModel* model, std::string& err
             snap.length = v4->length; snap.radius = v4->radius; snap.V_m = v4->V_m;
             memcpy(snap.intra_ions, v4->intra_ions, sizeof(v4->intra_ions));
             memcpy(snap.extra_ions, v4->extra_ions, sizeof(v4->extra_ions));
-            memcpy(snap.intra_nt, v4->intra_nt, sizeof(v4->intra_nt));
-            memcpy(snap.neurotransmitters, v4->neurotransmitter, sizeof(v4->neurotransmitter));
+            snap.intra_nt.resize(NT_COUNT);
+            snap.neurotransmitters.resize(NT_COUNT);
+            memcpy(snap.intra_nt.data(), v4->intra_nt, sizeof(v4->intra_nt));
+            memcpy(snap.neurotransmitters.data(), v4->neurotransmitter, sizeof(v4->neurotransmitter));
             snap.modifier_count = v4->modifier_count;
             if (snap.modifier_count > MAX_MODIFIERS_PER_SEGMENT) snap.modifier_count = MAX_MODIFIERS_PER_SEGMENT;
             for (int j = 0; j < snap.modifier_count; ++j) {
@@ -265,17 +259,10 @@ int studio_load_bion(const char* filename, NetworkModel* model, std::string& err
             snap.length = seg->length; snap.radius = seg->radius; snap.V_m = seg->V_m;
             for (int j = 0; j < ION_MAX; j++) snap.intra_ions[j] = (float)seg->intra_ions[j];
             for (int j = 0; j < ION_MAX; j++) snap.extra_ions[j] = (float)seg->extra_ions[j];
-            memcpy(snap.intra_nt, seg->intra_nt, sizeof(snap.intra_nt));
-            memcpy(snap.neurotransmitters, seg->neurotransmitter, sizeof(snap.neurotransmitters));
+            snap.intra_nt.resize(NT_COUNT);
+            snap.neurotransmitters.resize(NT_COUNT);  // NT из NT-блока (после nuclei)
             snap.modifier_count = seg->modifier_count;
-            if (snap.modifier_count > MAX_MODIFIERS_PER_SEGMENT) snap.modifier_count = MAX_MODIFIERS_PER_SEGMENT;
-            for (int j = 0; j < snap.modifier_count; ++j) {
-                snap.modifiers[j].type = seg->modifiers[j].type;
-                snap.modifiers[j].density = seg->modifiers[j].density;
-                for (int k = 0; k < 8; k++) snap.modifiers[j].state[k] = (float)seg->modifiers[j].state[k];
-                snap.modifiers[j].active_vars = seg->modifiers[j].active_vars;
-                snap.modifiers[j].flags = seg->modifiers[j].flags;
-            }
+            snap.modifiers.resize(snap.modifier_count);  // моды из моды-блока (после nuclei)
             snap.ATP_level = seg->ATP_level;
             snap.temperature = seg->temperature;
             snap.I_buffer = seg->I_buffer;
@@ -294,17 +281,12 @@ int studio_load_bion(const char* filename, NetworkModel* model, std::string& err
             snap.length = seg->length; snap.radius = seg->radius; snap.V_m = seg->V_m;
             memcpy(snap.intra_ions, seg->intra_ions, sizeof(snap.intra_ions));
             memcpy(snap.extra_ions, seg->extra_ions, sizeof(snap.extra_ions));
-            memcpy(snap.intra_nt, seg->intra_nt, sizeof(snap.intra_nt));
-            memcpy(snap.neurotransmitters, seg->neurotransmitter, sizeof(snap.neurotransmitters));
+            snap.intra_nt.resize(NT_COUNT);
+            snap.neurotransmitters.resize(NT_COUNT);
+            memcpy(snap.intra_nt.data(), seg->intra_nt, sizeof(snap.intra_nt));
+            memcpy(snap.neurotransmitters.data(), seg->neurotransmitter, sizeof(snap.neurotransmitters));
             snap.modifier_count = seg->modifier_count;
-            if (snap.modifier_count > MAX_MODIFIERS_PER_SEGMENT) snap.modifier_count = MAX_MODIFIERS_PER_SEGMENT;
-            for (int j = 0; j < snap.modifier_count; ++j) {
-                snap.modifiers[j].type = seg->modifiers[j].type;
-                snap.modifiers[j].density = seg->modifiers[j].density;
-                for (int k = 0; k < 8; k++) snap.modifiers[j].state[k] = (float)seg->modifiers[j].state[k];
-                snap.modifiers[j].active_vars = seg->modifiers[j].active_vars;
-                snap.modifiers[j].flags = seg->modifiers[j].flags;
-            }
+            snap.modifiers.resize(snap.modifier_count);  // моды из моды-блока (после nuclei)
             snap.ATP_level = seg->ATP_level;
             snap.temperature = seg->temperature;
             snap.I_buffer = seg->I_buffer;
@@ -365,7 +347,7 @@ int studio_load_bion(const char* filename, NetworkModel* model, std::string& err
         syn.delay    = sf->delay;
         syn.pre_area = sf->pre_area;
         syn.post_area= sf->post_area;
-        memcpy(syn.cleft_nt, sf->cleft_neurotransmitter, sizeof(syn.cleft_nt));
+        syn.cleft_nt.resize(NT_COUNT);  // cleft NT из NT-блока (после nuclei)
 
         // Пресинаптические ауторецепторы
         syn.pre_autoreceptor_count = sf->pre_autoreceptor_count;
@@ -395,11 +377,9 @@ int studio_load_bion(const char* filename, NetworkModel* model, std::string& err
         syn.RRP_max             = (header.version >= 7) ? sf->RRP_max : 10.0f;
         syn.RRP_recovery        = (header.version >= 7) ? sf->RRP_recovery : 0.02f;
 
-        // Позиции из соответствующих сегментов (ищем по ID, не по индексу)
-        auto* pre_seg = model->find_segment(syn.pre_id);
-        if (pre_seg) syn.pre_pos = pre_seg->position;
-        auto* post_seg = model->find_segment(syn.post_id);
-        if (post_seg) syn.post_pos = post_seg->position;
+        // Позиции из соответствующих сегментов (по индексу: файл и модель идут в одном порядке — O(1))
+        if (idx_pre  < model->segments.size()) syn.pre_pos  = model->segments[idx_pre].position;
+        if (idx_post < model->segments.size()) syn.post_pos = model->segments[idx_post].position;
 
         model->synapses.push_back(syn);
         if (syn.id >= model->next_id) model->next_id = syn.id + 1;
@@ -418,6 +398,57 @@ int studio_load_bion(const char* filename, NetworkModel* model, std::string& err
                          + header.num_intra_connections * connection_file_size
                          + header.num_synapses * synapse_file_size
                          + num_nuclei * nucleus_file_size;
+
+    // ── v16: гены-блок (count-prefixed, 0 — Studio не хранит гены) — между nuclei и моды-блок ──
+    {
+        int32_t ng = 0;
+        if (file_size >= expected_size + (ssize_t)sizeof(int32_t)) memcpy(&ng, buffer + expected_size, sizeof(int32_t));
+        expected_size += sizeof(int32_t) + (size_t)ng * 12;  // Gene = 12 байт (id+activity+protein)
+    }
+
+    // ── v16: моды-блок (count-prefixed) — между nuclei и NT-блок ──
+    {
+        int32_t nm = 0;
+        if (file_size >= expected_size + (ssize_t)sizeof(int32_t)) memcpy(&nm, buffer + expected_size, sizeof(int32_t));
+        size_t mod_off = expected_size + sizeof(int32_t);
+        expected_size = mod_off;
+        if (nm > 0) {
+            const Modifier* md = (const Modifier*)(buffer + mod_off);
+            size_t midx = 0;
+            for (uint32_t i = 0; i < header.num_segments && i < model->segments.size(); i++) {
+                auto& m = model->segments[i].modifiers;
+                m.resize(model->segments[i].modifier_count);
+                for (size_t j = 0; j < m.size() && midx < (size_t)nm; j++, midx++) m[j] = md[midx];
+            }
+            expected_size += midx * sizeof(Modifier);
+        }
+    }
+
+    // ── v16: NT-блок (count-prefixed) — между nuclei и StudioExtension ──
+    {
+        size_t nt_off = expected_size;
+        int32_t nc = 0;
+        if (file_size >= nt_off + (ssize_t)sizeof(int32_t)) {
+            memcpy(&nc, buffer + nt_off, sizeof(int32_t));
+            nt_off += sizeof(int32_t);
+        }
+        if (nc > 0 && nc <= NT_COUNT) {
+            const float* nt_data = (const float*)(buffer + nt_off);
+            size_t idx = 0;
+            for (uint32_t i = 0; i < header.num_segments && i < model->segments.size(); i++) {
+                model->segments[i].intra_nt.resize(nc);
+                model->segments[i].neurotransmitters.resize(nc);
+                for (int n = 0; n < nc; n++) model->segments[i].intra_nt[n] = nt_data[idx++];
+                for (int n = 0; n < nc; n++) model->segments[i].neurotransmitters[n] = nt_data[idx++];
+            }
+            for (uint32_t i = 0; i < header.num_synapses && i < model->synapses.size(); i++) {
+                model->synapses[i].cleft_nt.resize(nc);
+                for (int n = 0; n < nc; n++) model->synapses[i].cleft_nt[n] = nt_data[idx++];
+            }
+            expected_size += sizeof(int32_t) + idx * sizeof(float);
+        }
+    }
+
     if (file_size >= expected_size + (ssize_t)sizeof(StudioExtension)) {
         StudioExtension* ext = (StudioExtension*)(buffer + expected_size);
         if (ext->magic == STUDIO_EXT_MAGIC) {
@@ -593,6 +624,7 @@ int studio_save_bion(const char* filename, const NetworkModel* model,
     if (progress) progress(5, "Сегменты...");
 
     // ── Сегменты ───────────────────────────────────────────────────────
+    uint32_t seg_idx = 0;
     for (const auto& seg : model->segments) {
         BionSegment s = {};
         s.id = seg.id;
@@ -609,20 +641,11 @@ int studio_save_bion(const char* filename, const NetworkModel* model,
         s.ER_Ca2 = seg.ER_Ca2;  // v10: ER Ca²⁺ store
         for (int j = 0; j < ION_MAX; j++) s.intra_ions[j] = (double)seg.intra_ions[j];
         for (int j = 0; j < ION_MAX; j++) s.extra_ions[j] = (double)seg.extra_ions[j];
-        memcpy(s.intra_nt, seg.intra_nt, sizeof(s.intra_nt));
-        memcpy(s.neurotransmitter, seg.neurotransmitters, sizeof(s.neurotransmitter));
+        s.nt_offset = seg_idx * 2 * NT_COUNT;  // NT вынесены в SoA (NT-блок пишется отдельно)
         s.segment_type = (uint8_t)seg.type;
-        s.modifier_count = seg.modifier_count;
-        if (s.modifier_count > MAX_MODIFIERS_PER_SEGMENT)
-            s.modifier_count = MAX_MODIFIERS_PER_SEGMENT;
-        for (int j = 0; j < s.modifier_count; ++j) {
-            s.modifiers[j].type    = (uint8_t)seg.modifiers[j].type;
-            s.modifiers[j].density = seg.modifiers[j].density;
-            for (int k = 0; k < 8; k++) s.modifiers[j].state[k] = (double)seg.modifiers[j].state[k];
-            s.modifiers[j].active_vars = seg.modifiers[j].active_vars;
-            s.modifiers[j].flags       = seg.modifiers[j].flags;
-        }
+        s.modifier_count = seg.modifier_count;  // моды в моды-блок (после nuclei)
         fwrite(&s, sizeof(s), 1, f);
+        seg_idx++;
     }
     if (progress) progress(40, "Связи...");
 
@@ -644,6 +667,7 @@ int studio_save_bion(const char* filename, const NetworkModel* model,
     if (progress) progress(60, "Синапсы...");
 
     // ── Синапсы ────────────────────────────────────────────────────────
+    uint32_t syn_idx = 0;
     for (const auto& syn : model->synapses) {
         BionSynapse bs = {};
         bs.id           = syn.id;
@@ -656,7 +680,7 @@ int studio_save_bion(const char* filename, const NetworkModel* model,
         bs.delay        = syn.delay;
         bs.pre_area     = syn.pre_area;
         bs.post_area    = syn.post_area;
-        memcpy(bs.cleft_neurotransmitter, syn.cleft_nt, sizeof(bs.cleft_neurotransmitter));
+        bs.nt_offset = model->segments.size() * 2 * NT_COUNT + syn_idx * NT_COUNT;  // NT в SoA
 
         bs.pre_autoreceptor_count = syn.pre_autoreceptor_count;
         if (bs.pre_autoreceptor_count > MAX_PRE_AUTORECEPTORS)
@@ -685,6 +709,7 @@ int studio_save_bion(const char* filename, const NetworkModel* model,
         bs.RRP_recovery        = syn.RRP_recovery;
 
         fwrite(&bs, sizeof(bs), 1, f);
+        syn_idx++;
     }
     if (progress) progress(90, "Ядра...");
 
@@ -697,6 +722,50 @@ int studio_save_bion(const char* filename, const NetworkModel* model,
         nuc.consolidation_interval_ticks = 0;
         nuc.amino_acid_level = 0.5f;
         fwrite(&nuc, sizeof(nuc), 1, f);
+    }
+
+    // ── v16: гены-блок (0 — Studio не хранит гены) — после ядер, до моды-блок ──
+    { int32_t ng = 0; fwrite(&ng, sizeof(int32_t), 1, f); }
+
+    // ── v16: моды-блок (count-prefixed) — после ядер, до NT-блок ──
+    {
+        size_t total_mods = 0;
+        for (const auto& seg : model->segments) total_mods += seg.modifiers.size();
+        int32_t nm = (int32_t)total_mods;
+        fwrite(&nm, sizeof(int32_t), 1, f);
+        // Studio Modifier (44 байта, float) → BionModifier (88 байт, double), как в Core.
+        for (const auto& seg : model->segments)
+            for (const auto& m : seg.modifiers) {
+                BionModifier bm = {};
+                bm.type = m.type;
+                bm.density = (double)m.density;
+                for (int k = 0; k < 8; k++) bm.state[k] = (double)m.state[k];
+                bm.active_vars = m.active_vars;
+                bm.flags = m.flags;
+                fwrite(&bm, sizeof(BionModifier), 1, f);
+            }
+    }
+
+    // ── v16: NT-блок (count-prefixed) — после ядер, до Studio-расширения ──
+    {
+        int32_t nc = NT_COUNT;
+        fwrite(&nc, sizeof(int32_t), 1, f);
+        for (const auto& seg : model->segments) {
+            for (int n = 0; n < NT_COUNT; n++) {
+                float v = (n < (int)seg.intra_nt.size()) ? seg.intra_nt[n] : 0.0f;
+                fwrite(&v, sizeof(float), 1, f);
+            }
+            for (int n = 0; n < NT_COUNT; n++) {
+                float v = (n < (int)seg.neurotransmitters.size()) ? seg.neurotransmitters[n] : 0.0f;
+                fwrite(&v, sizeof(float), 1, f);
+            }
+        }
+        for (const auto& syn : model->synapses) {
+            for (int n = 0; n < NT_COUNT; n++) {
+                float v = (n < (int)syn.cleft_nt.size()) ? syn.cleft_nt[n] : 0.0f;
+                fwrite(&v, sizeof(float), 1, f);
+            }
+        }
     }
 
     // ── Studio-расширение (визуальные настройки) ──────────────────────

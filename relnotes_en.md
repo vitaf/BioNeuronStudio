@@ -75,7 +75,7 @@
 - **Gene pipeline**: Nucleus→NucleusSnapshot converter, core_get_nucleus_snapshot via opaque API.
 - **Tail physics**: heading from myotome.total_turn_torque(), neuromasts synchronized with tail bending.
 - **CPU/GPU fix**: /opt/mindcopy/lib added to the GPU .so search path for installed packages.
-- **docs**: cross-project audit, README/CLAUDE/relnotes updated.
+- **docs**: cross-project audit, README/DOC/relnotes updated.
 - **Tests**: Myotome 12/12, GenePipeline 3/3, DB new methods 12/12, Orch 28/28, total 55+.
 
 ## v0.38.9 (2026-07-10) — Tail-myotome physics + BION v9
@@ -102,7 +102,7 @@
 - **Neuron library**: MSN_D2 fix, MN cholinergic, HCN×6 pacemakers, Chandelier axon, DA amacrine D2
 - **Templates**: minimal bio channel set (K2P/KIR/Ca/SK/KV42) + extra_ions
 - **Experiments**: 16 .bexp → relative paths, README with content
-- **Documentation**: 9 README/CLAUDE/MIGRATION → BION v8, tests: 228
+- **Documentation**: 9 README/DOC/MIGRATION → BION v8, tests: 228
 - **Bio audit tests**: 10 tests (PASS), MOD_TYPE_COUNT=123 verified
 - **CPG template**: PASS (66.7s), alternation preserved
 

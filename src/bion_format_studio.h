@@ -10,9 +10,9 @@
 // для точного бинарного соответствия.
 
 constexpr uint32_t BION_MAGIC        = 0x42494F4E;  // "BION"
-constexpr uint32_t BION_VERSION      = 14;
+constexpr uint32_t BION_VERSION      = 15;
 constexpr uint32_t BION_VERSION_MIN  = 3;
-constexpr uint32_t BION_VERSION_MAX  = 14;
+constexpr uint32_t BION_VERSION_MAX  = 15;
 
 // Staged header reading (как в Core bion_format.h)
 constexpr size_t BION_HDR_SIZE_V3  = 68;   // v3-v4 base (до num_nuclei)
@@ -34,7 +34,7 @@ constexpr int MAX_INTRACONNECTIONS = 16;
 constexpr int BUILD_ID_LEN         = 16;
 
 // Константы генов (совпадают с Core types.h)
-constexpr int GENE_COUNT_BION = 46;  // must match Core GENE_COUNT
+constexpr int GENE_COUNT_BION = 57;  // must match Core GENE_COUNT
 
 // Проверка соответствия с data_model.h (должен быть включён ранее)
 static_assert(MAX_MODIFIERS_PER_SEGMENT == 32, "Must match data_model.h");
@@ -101,25 +101,24 @@ struct BionSegment {
     uint32_t neuron_id;
     BionVec3 position;                      // 12
     BionVec3 direction;                     // 12  (v4)
-    float    length;
-    float    radius;
+    double   length;
+    double   radius;
     double   V_m;                           // 8   (v13: double, как Core)
     double   intra_ions[8];                 // 64  (v12: double)
     double   extra_ions[8];                 // 64  (v12: double)
-    float    intra_nt[15];                  // 60
-    float    neurotransmitter[15];          // 60
-    BionModifier modifiers[MAX_MODIFIERS_PER_SEGMENT]; // 32×88=2816
+    uint32_t nt_offset;                     // v16: смещение NT в SoA (intra+neuro)
+    uint32_t mod_offset;                    // v16: смещение модов в SoA (g_mod_storage)
     uint8_t  modifier_count;
     uint8_t  segment_type;       // Тип сегмента (Studio-расширение)
     uint8_t  _reserved1[6];      // v14: +4 байта — выравнивание I_buffer (double) на 8 (CUDA err=716)
-    float    ATP_level;
-    float    temperature;
+    double   ATP_level;
+    double   temperature;
     double   I_buffer;                      // 8   (v13: double, как Core)
-    float    transcription_signal;          // 4  (v5)
+    double   transcription_signal;          // 8  (v5)
     uint32_t intra_connection_ids[16];      // 64
     uint8_t  intra_connection_count;
-    uint8_t  _reserved2[7];                 // v14: +4 байта — sizeof=3216 кратен 8 (массивы double-выровнены)
-    float    ER_Ca2;                        // 4  (v10: ER Ca²⁺ store, mM)
+    uint8_t  _reserved2[7];                 // v14: +4 байта — sizeof кратен 8 (массивы double-выровнены)
+    double   ER_Ca2;                        // 8  (v10: ER Ca²⁺ store, mM)
 };
 
 // ── Neuron (24 байта) ───────────────────────────────────────────────────
@@ -134,6 +133,7 @@ struct BionNeuron {
 };
 
 // ── Nucleus (412 байт, v9) ─────────────────────────────────────────────
+struct BionGene { uint32_t id; float activity; float protein; };
 struct BionNucleus {
     uint32_t neuron_id;
     uint8_t  enabled;
@@ -141,8 +141,9 @@ struct BionNucleus {
     uint8_t  _pad0[2];
     uint32_t consolidation_interval_ticks;
     uint32_t last_consolidation_tick;
-    float    gene_activity[GENE_COUNT_BION];
-    float    protein_level[GENE_COUNT_BION];
+    uint32_t gene_offset;       // v16: смещение генов в SoA g_gene_storage
+    uint16_t gene_count;
+    uint8_t  _pad1[2];
     float    protein_synthesis_rate;
     float    pcreb_level;
     float    erk_level;
@@ -180,7 +181,7 @@ struct BionSynapse {
     uint8_t  _reserved3[3];
     float    release_probability;
     float    release_amount;
-    float    cleft_neurotransmitter[15];    // 60
+    uint32_t nt_offset;                     // v16: смещение NT в SoA (cleft)
     float    facilitation;
     float    depression;
     float    tau_clearance;
@@ -229,10 +230,10 @@ struct BionNetworkHeader {
 // ── Проверки размеров (compile-time) ─────────────────────────────────────
 static_assert(sizeof(BionModifier)        == 88,  "BionModifier must be 88 bytes (v13: density/state double)");
 static_assert(sizeof(BionSegmentV11)      == 1728, "BionSegmentV11 must be 1728 bytes (v11: float ions)");
-static_assert(sizeof(BionSegment)         == 3216, "BionSegment must be 3216 bytes (v14: I_buffer 8-aligned)");
+static_assert(sizeof(BionSegment)         == 312,  "BionSegment must be 312 bytes (v16: NT+моды → offset; length/radius/ATP/temp/transcription/ER_Ca2 double)");
 static_assert(sizeof(BionNeuron)          == 24,  "BionNeuron must be 24 bytes");
-static_assert(sizeof(BionNucleus)         == 412, "BionNucleus must be 412 bytes (v8: GENE_COUNT 36→46)");
+static_assert(sizeof(BionNucleus)         == 52,   "BionNucleus must be 52 bytes (v16: гены → gene_offset)");
 static_assert(sizeof(BionIntraConnection) == 16,  "BionIntraConnection must be 16 bytes (v9: +_pad)");
-static_assert(sizeof(BionSynapse)         == 1568, "BionSynapse must be 1568 bytes (v14: post_receptors 8-aligned)");
+static_assert(sizeof(BionSynapse)         == 1512, "BionSynapse must be 1512 bytes (v16: NT → nt_offset)");
 static_assert(sizeof(BionNetworkHeader)   == 100, "BionNetworkHeader must be 100 bytes (v10: +file_sz fields)");
 constexpr size_t BION_HDR_SIZE_V10 = sizeof(BionNetworkHeader);  // v10+: +file_sz_* fields

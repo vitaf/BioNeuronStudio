@@ -43,7 +43,7 @@ TEST(DataModel, ModifierNamesNotPlaceholder) {
 
 // ── Все 14 нейромедиаторов ──────────────────────────────────────────────
 TEST(DataModel, NeurotransmitterCount) {
-    EXPECT_EQ(NT_COUNT, 15);
+    EXPECT_EQ(NT_COUNT, 17);
 }
 
 TEST(DataModel, NeurotransmitterNames) {
@@ -62,6 +62,8 @@ TEST(DataModel, NeurotransmitterNames) {
     EXPECT_STREQ(NeurotransmitterName(12), "Магний (Mg²⁺)");
     EXPECT_STREQ(NeurotransmitterName(13), "Никотин");
     EXPECT_STREQ(NeurotransmitterName(14), "Капсаицин (агонист TRPV1)");
+    EXPECT_STREQ(NeurotransmitterName(15), "Октопамин");
+    EXPECT_STREQ(NeurotransmitterName(16), "Тирамин");
 }
 
 // ── Все 4 иона ──────────────────────────────────────────────────────────

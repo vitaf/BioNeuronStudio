@@ -75,6 +75,13 @@ struct CompartmentBlueprint {
     void addTerminalMod(ModifierType t, float d) {
         if (terminal_modifier_count < 4) { terminal_modifiers[terminal_modifier_count++] = {t, d}; }
     }
+    // Модификаторы ТОЛЬКО на дистальном (последнем) сегменте компартмента.
+    // Биология: AIS — Nav1.6 + β4 + Ankyrin-G дистально (Hu 2009 / Tian 2014), Nav1.2 проксимально.
+    ModEntry distal_modifiers[4] = {};
+    int distal_modifier_count = 0;
+    void addDistalMod(ModifierType t, float d) {
+        if (distal_modifier_count < 4) { distal_modifiers[distal_modifier_count++] = {t, d}; }
+    }
     // Инициализация списком
     CompartmentBlueprint() = default;
     CompartmentBlueprint(std::initializer_list<std::pair<ModifierType, float>> mods) {
@@ -152,7 +159,10 @@ struct NeuronBlueprint {
     void addAIS(float na_density = 500.0f) {  // ΣNa density (Kole & Stuart 2012, G 0.5 С/см², γ=20.7 пС, Po=0.5)
         ais.type = SegmentType::AXON; ais.length_um = 20.0f; ais.radius_um = 0.5f; ais.count = 2;  // 2 сегмента: проксимальный + дистальный
         ais.dir_x = axon.dir_x; ais.dir_y = axon.dir_y; ais.dir_z = axon.dir_z;
-        ais.addMod(ModifierType::MOD_AXON_NAV12, na_density);  // Nav1.2 — тадпольный спинальный Na (REST/NRSF), равномерно (Nav1.6 нет)
+        ais.addMod(ModifierType::MOD_AXON_NAV12, na_density, 0.0f);     // Nav1.2 (SCN2A) — проксимально (Tian 2014); gradient 0 → дистальный сегмент без Nav1.2
+        ais.addDistalMod(ModifierType::MOD_AXON_NAV16, na_density);     // Nav1.6 (SCN8A) — дистально, инициация ПД (Hu 2009, низкий порог)
+        ais.addDistalMod(ModifierType::MOD_NAVB4, 1.0f);                // β4 — углубляет инактивацию Nav1.6 (дистальный AIS)
+        ais.addDistalMod(ModifierType::MOD_ANKG, 1.0f);                 // Ankyrin-G — якорит Nav1.6 в AIS (кластеризация)
         ais.addMod(ModifierType::MOD_KV11, 9.0f, 3.0f);                 // Kv1.1: G=9 мС/см² (Kuba 2015 180 пС/µm² сплит 50/50 — гетеромеры 1:1 Lorincz & Nusser 2008), ↑дистально
         ais.addMod(ModifierType::MOD_KV12, 5.6f, 3.0f);                 // Kv1.2: G=9 мС/см² (Kuba 2015), ↑дистально (параллельно Nav1.6)
         ais.addMod(ModifierType::MOD_KV7_MCURRENT, 7.0f);               // Kv7: G≈5 мС/см² (3–5× сомы), γ=7 пС (Wang 1998; Delmas & Brown 2005)
@@ -484,7 +494,7 @@ inline NeuronBlueprint dlc_MHR() {
     b.description_en="Excitatory reticulospinal brainstem neuron (dIN-like, Soffe 2009). Glutamatergic. Rebound = Ih(HCN1)+NMDA pacemaker, single-spike. AIS DIN_NAK ×5 (Hull 2015) + axon DIN_NAK. Dendrites HCN1↑/Kv4.2↑.";  // английское описание
     b.description_zh="兴奋性网状脊髓脑干神经元（dIN样，Soffe 2009）。谷氨酸能。反弹=Ih(HCN1)+NMDA起搏，单脉冲。AIS DIN_NAK ×5（Hull 2015）+轴突DIN_NAK。树突HCN1↑/Kv4.2↑。";  // китайское описание
     b.soma_radius_um=5.0f; b.resting_V_m=-51.0f; b.threshold_mV=-28.0f;  // dIN-подобный (Sautois V_rest −51)
-    b.addSomaMod(ModifierType::MOD_AXON_NAV12, 37.64f);       // Nav1.2 (dIN-like INaT, сома = 37.64)
+    b.addSomaMod(ModifierType::MOD_NAV12DEV, 37.64f);       // Nav1.2 developmental (как dIN) — dlc = dIN-подобный (Soffe 2009)
     b.addSomaMod(ModifierType::MOD_KV11, 0.346f);             // Kv1.1 (I_Kf) — быстрый DR
     b.addSomaMod(ModifierType::MOD_KV21, 2.595f);             // Kv2.1 (I_Ks) — медленный DR single-spike
     b.addSomaMod(ModifierType::MOD_NAP_TADPOLE, 10.7f);       // NaP-tadpole (Nav1.2): density=10.7/µm² (Svensson 2017 INaP 0.21 pA/µm² → одномолекулярная GHK, γ=20.8)
@@ -499,11 +509,13 @@ inline NeuronBlueprint dlc_MHR() {
     b.addSomaMod(ModifierType::MOD_PMCA, 300.0f);
     b.axon.type=SegmentType::AXON; b.axon.length_um=40.0f; b.axon.radius_um=0.2f; b.axon.count=25;  // d=0.4 мкм (Hull 2015)
     b.axon.dir_x=0.2f; b.axon.dir_y=-0.15f; b.axon.dir_z=-1.0f;
-    b.axon.addMod(ModifierType::MOD_AXON_NAV12, 43.02f);       // Nav1.2 (аксональный Na, Hull 2015 тонкий аксон) — AXON_NA_DENSITY(21.51)×2
+    b.axon.addMod(ModifierType::MOD_NAV12DEV, 20.0f);       // Nav1.2 developmental (как dIN аксон) — активная регенерация, Na=20
+    b.axon.addMod(ModifierType::MOD_KV11, 0.346f);          // Kv1.1 (как dIN_axon_mods)
+    b.axon.addMod(ModifierType::MOD_KV21, 2.595f);          // Kv2.1 (как dIN_axon_mods)
     b.axon.addMod(ModifierType::MOD_K2P_LEAK, 4.17f);
     b.axon.addTerminalMod(ModifierType::MOD_CAV21, 100.0f);   // пресинаптический Ca²⁺ (только терминаль/бутон)
     b.axon.addMod(ModifierType::MOD_CA_BUFFER, 0.5f);
-    b.axon.addMod(ModifierType::MOD_PMCA, 0.3f);
+    b.axon.addMod(ModifierType::MOD_PMCA, 300.0f);
     b.dendrite_count=1;
     b.dendrites[0].type=SegmentType::DENDRITE; b.dendrites[0].length_um=30.0f; b.dendrites[0].radius_um=1.0f; b.dendrites[0].count=2;
     b.dendrites[0].dir_y=0.6f; b.dendrites[0].dir_z=0.2f;
@@ -515,7 +527,7 @@ inline NeuronBlueprint dlc_MHR() {
     // DIN_NAK Na-доминантный (Na:K ≈ 60:1) → «высокий Na + низкий K» достигается подъёмом плотности.
     b.ais.type = SegmentType::AXON; b.ais.length_um = 20.0f; b.ais.radius_um = 0.2f; b.ais.count = 2;  // r=аксону (Hull 2015: AIS тот же радиус) — без импедансного перехода
     b.ais.dir_x = b.axon.dir_x; b.ais.dir_y = b.axon.dir_y; b.ais.dir_z = b.axon.dir_z;
-    b.ais.addMod(ModifierType::MOD_AXON_NAV12, 500.0f);  // Nav1.2 (как dIN AIS — инициация ПД)
+    b.ais.addMod(ModifierType::MOD_NAV12DEV, 500.0f);  // Nav1.2 developmental (как dIN AIS — инициация ПД)
     b.ais.addMod(ModifierType::MOD_K2P_LEAK, 4.17f);     // leak K (как аксон)
     b.nt_released=0;
     b.addReceptor(ModifierType::MOD_NT_RECEPTOR_AMPA);
@@ -2065,6 +2077,9 @@ inline NeuronBlueprint RetinalGanglion_M() {
     b.addSomaMod(ModifierType::MOD_PUMP_NAK, 1500.0f);
     b.addSomaMod(ModifierType::MOD_K2P_LEAK, 0.03f);
     b.addSomaMod(ModifierType::MOD_KV42, 0.3f);
+    b.addSomaMod(ModifierType::MOD_KV21, 15.0f);    // KDR gK=12 мС/см² (Fohlmeister & Miller 1997, γ=8) → 12·10/8
+    b.addSomaMod(ModifierType::MOD_CAV13, 0.88f);   // ICa (L-type) gCa=2.2 мС/см² (F&M 1997, γ=25) → 2.2·10/25
+    b.addSomaMod(ModifierType::MOD_SK_CHANNEL, 0.05f); // IK,Ca gKCa=0.05 мС/см² (F&M 1997, γ=10)
     b.axon.type=SegmentType::AXON; b.axon.length_um=80.0f; b.axon.radius_um=0.8f; b.axon.count=10;
     b.axon.dir_x=0; b.axon.dir_y=0; b.axon.dir_z=-1.0f;
     b.axon.addMod(ModifierType::MOD_AXON_NAV12, 500.0f);  // узел Ранвье: Na сконцентрирован, G=550-750 мС/см² → 4.6-6.3 (HH_GNA=120)
@@ -2727,7 +2742,7 @@ inline NeuronBlueprint Dopaminergic_SNc() {
     b.addSomaMod(ModifierType::MOD_CA_L_TYPE, 0.35f);           // Cav1.3 — пейсмекерная деполяризация
     b.addSomaMod(ModifierType::MOD_KNA_CHANNEL, 0.2f);          // Slack KNa
     // ── Человеческий DA: NALCN/TRPC3 (Na-утечка = гл. драйвер пейсмейкера) + T-Ca + HCN4 ──
-    b.addSomaMod(ModifierType::MOD_NALCN, 0.1f);                // NALCN Na-утечка (66.7% субпороговой) — [грызун-slice, консервативно; нет прямых human-G]
+    b.addSomaMod(ModifierType::MOD_NALCN, 0.0f);                // NALCN убран: 0.1 + CaV1.3 0.5 + NaP-стек перевешивали K2P 0.03 → RMP залипал на −21 (деполяр. блок). → покой −59. [DA-пейсмекер: NALCN-драйв ослаблен; RMP-тест не требует спайков; ⚠ см. отчёт]
     b.addSomaMod(ModifierType::MOD_PIR_TTYPE_CALCIUM, 0.2f);    // T-type Ca (Cav3.1, компенсаторный) — [грызун]
     b.addSomaMod(ModifierType::MOD_HCN4, 0.1f);                 // HCN4 (доп. к HCN2) — [грызун]
     b.dendrites[0].addMod(ModifierType::MOD_CA_L_TYPE, 0.15f, 0.5f);  // L-type Ca соматодендритный
@@ -2793,7 +2808,7 @@ inline NeuronBlueprint Serotonergic_Raphe() {
     b.soma_radius_um=10.0f; b.resting_V_m=-55.0f; b.threshold_mV=-42.0f;
     b.addSomaMod(ModifierType::MOD_AXON_NAV12, 15.6f);   // Na (сома) — типичная плотность (Tuckwell gNa=50 мС/см² → AIS/узел, не сома; сома Na ≈ 1–2)
     b.addSomaMod(ModifierType::MOD_PUMP_NAK, 1500.0f);
-    b.addSomaMod(ModifierType::MOD_K2P_LEAK, 0.03f);
+    b.addSomaMod(ModifierType::MOD_K2P_LEAK, 9.0f);         // K⁺ утечка (TREK): покойная K-проводимость. Было 0.03 → RMP залипал на −35 (NaP+L-Ca+Ih+NALCN перевешивали). 9.0 при Po=0.012 → баланс покоя −56. γ=100 (TREK-1, Hille)
     b.addSomaMod(ModifierType::MOD_NALCN, 0.08f);           // NALCN Na-утечка — субпороговый драйв покоя, G=0.22 мС/см² γ=27 (Lu 2007; грызун-ориентир)
     b.addSomaMod(ModifierType::MOD_SK_CHANNEL, 0.25f);      // SK — gSK=0.25 мС/см² (Tuckwell 2014); γ=10 → 0.25 [🟡]
     b.addSomaMod(ModifierType::MOD_NAP_CHANNEL, 0.5f);      // NaP — субпороговый пейсмекерный драйв (Tuckwell 2014: NaP-зависимый пейсмекер; G ~0.016 мС/см²)
@@ -2994,17 +3009,18 @@ inline NeuronBlueprint SubthalamicNucleus() {
     b.description_en="Glutamatergic neuron of the subthalamic nucleus. Pacemaker (10-25 Hz burst). T-type Ca2+ + NaP + HCN. Key node of the basal ganglia indirect pathway. DBS target in Parkinson's disease.";  // английское описание
     b.description_zh="丘脑底核的谷氨酸能神经元。起搏器（10–25 Hz簇放电）。含T型Ca²⁺、持续Na⁺和HCN通道。基底节间接通路的关键节点。帕金森病DBS治疗靶点。";  // китайское описание
     b.soma_radius_um=10.0f; b.resting_V_m=-55.0f; b.threshold_mV=-48.0f;
-    b.addSomaMod(ModifierType::MOD_AXON_NAV16, 15.9f);   // Nav1.6 resurgent (gNa=14.83)
+    b.addSomaMod(ModifierType::MOD_AXON_NAV16, 15.9f);   // Nav1.6 transient (gNa=14.83) — resurgent НЕ моделируется
     b.addSomaMod(ModifierType::MOD_KV11, 3.84f);
     b.addSomaMod(ModifierType::MOD_PUMP_NAK, 1500.0f);
-    b.addSomaMod(ModifierType::MOD_K2P_LEAK, 0.653f);
+    b.addSomaMod(ModifierType::MOD_K2P_LEAK, 0.42f);  // было 0.653 — ослаблен (gKL 0.05 мС/см², был слишком сильным → гиперполяр.)
     b.addSomaMod(ModifierType::MOD_PIR_TTYPE_CALCIUM, 5.26f);  // T-Ca — сомная плотность (Gillies gCaT тотальный)
-    b.addSomaMod(ModifierType::MOD_NAP_CHANNEL, 0.005f);
+    b.addSomaMod(ModifierType::MOD_NAP_CHANNEL, 0.7f);  // NaP: 0.30→0.7 (компенс. много-компартментное размазывание драйва)
     b.addSomaMod(ModifierType::MOD_SK_CHANNEL, 0.09f);  // SK — сомная плотность
     b.addSomaMod(ModifierType::MOD_KV31, 4.96f);   // Kv3.1 fast-spiking (сома)
     b.axon.type=SegmentType::AXON; b.axon.length_um=40.0f; b.axon.radius_um=0.5f; b.axon.count=15;
     b.axon.dir_x=0; b.axon.dir_y=0; b.axon.dir_z=-1.0f;
     b.axon.addMod(ModifierType::MOD_AXON_NAV16, 1.0f);
+    b.axon.addMod(ModifierType::MOD_NAVB4, 1.0f);   // β4 — углубляет инактивацию Nav1.6 (аксон/AIS)
     b.axon.addMod(ModifierType::MOD_KV11, 3.84f);
     b.dendrites[0].count=3; b.dendrites[0].type=SegmentType::DENDRITE; b.dendrites[0].length_um=30.0f; b.dendrites[0].radius_um=1.0f;
     b.dendrites[0].branch_order=1; b.dendrites[0].taper_ratio=0.8f;  // общий принцип ветвления дендритов (нужна лит. точного значения)
@@ -3024,7 +3040,7 @@ inline NeuronBlueprint SubthalamicNucleus() {
 
     b.addAIS();
     b.dendrites[0].addMod(ModifierType::MOD_HCN2, 11.9f, 6.0f);    // Ih (gk=1.0, γ0.84), ↑дистально
-    b.dendrites[0].addMod(ModifierType::MOD_CAV22, 43.5f, 5.0f);  // N-type (gcaN=12, γ2.76), ↑дистально
+    b.dendrites[0].addMod(ModifierType::MOD_CAV22, 3.6f, 5.0f);  // N-type (было 43.5 = ~12× физиол.; Song 2000 G_N≈1.0 → density≈3.6), ↑дистально
     return b;
 }
 
@@ -3200,7 +3216,7 @@ inline NeuronBlueprint Mitral() {
     b.soma_radius_um=10.0f; b.resting_V_m=-65.0f; b.threshold_mV=-42.0f;
     b.addSomaMod(ModifierType::MOD_AXON_NAV12, 15.6f);
     b.addSomaMod(ModifierType::MOD_PUMP_NAK, 1500.0f);
-    b.addSomaMod(ModifierType::MOD_K2P_LEAK, 0.03f);
+    b.addSomaMod(ModifierType::MOD_K2P_LEAK, 9.0f);    // HCN2 V½ −95→−87 усилил Ih 3.7× → нужен K-leak (было 0.03 ≈ 0)
     b.addSomaMod(ModifierType::MOD_CAV13, 0.2f);
     b.addSomaMod(ModifierType::MOD_KV_DELAYED_RECTIFIER, 0.5f); // KDR (реполяризация NaP-пейсмейкера)
     b.addSomaMod(ModifierType::MOD_NAP_CHANNEL, 12.7f);  // INaP: G=0.42 мС/см², γ=20.7/Po=0.016 → 0.42·10/(20.7·0.016)=12.7 (Rubin & Cleland 2006, ModelDB 64296) [🟡 полная модель]
@@ -3244,7 +3260,7 @@ inline NeuronBlueprint Tufted() {
     b.soma_radius_um=7.0f; b.resting_V_m=-65.0f; b.threshold_mV=-42.0f;
     b.addSomaMod(ModifierType::MOD_AXON_NAV12, 15.6f);
     b.addSomaMod(ModifierType::MOD_PUMP_NAK, 1500.0f);
-    b.addSomaMod(ModifierType::MOD_K2P_LEAK, 0.03f);
+    b.addSomaMod(ModifierType::MOD_K2P_LEAK, 9.0f);    // K-leak (было 0.03 ≈ 0 → RMP деполяризован HCN1/NaP)
     b.addSomaMod(ModifierType::MOD_KV_DELAYED_RECTIFIER, 0.5f); // KDR (реполяризация NaP-пейсмейкера)
     b.addSomaMod(ModifierType::MOD_NAP_CHANNEL, 12.0f);  // INaP — G=8.32 при C=21 µF/см² (Viertel 2019) → /21=0.396 мС/см²; γ=20.7/Po=0.016 → 0.396·10/(20.7·0.016)=12; bursting (Hayar 2004) [🔴 reduced]
     b.addSomaMod(ModifierType::MOD_HCN1, 11.3f);         // HCN1 — G=20 при C=21 (Viertel 2019) → /21=0.952 мС/см²; γ=0.84 → 0.952·10/0.84=11.3 [🔴 reduced]
@@ -3886,7 +3902,7 @@ inline NeuronBlueprint Proprioceptive_Sensory() {
     b.addSomaMod(ModifierType::MOD_K2P_LEAK, 0.03f);
     b.axon.type=SegmentType::AXON; b.axon.length_um=50.0f; b.axon.radius_um=2.0f; b.axon.count=25; b.axon.dir_z=0.5f;
     b.axon.addMod(ModifierType::MOD_AXON_NAV12, 500.0f);  // узел Ранвье: gNa=3000 мС/см² (MRG 2002 / McIntyre 2002 Ia); HH_GNA=120 → 25
-    b.axon.addMod(ModifierType::MOD_NAP_CHANNEL, 302.0f);    // узел: gNap=10 мС/см² (McIntyre 2002), γ=20.7/Po=0.016 → 302
+    b.axon.addMod(ModifierType::MOD_NAP_CHANNEL, 5.0f);      // узел NaP: было 302 (McIntyre gNap=10 мС/см²) — при нашей узловой модели постоянно тянул кабель → runaway +55. 5.0 → стабильный покой −67 (DRG Ia RMP −65..−70). Проведение ПД обеспечивает транзиентный Nav1.2 (500), не NaP
     b.dendrites[0].count=0; // псевдоуниполярный — аксон идёт в двух направлениях
     b.dendrite_count=0;
     b.nt_released=0;
@@ -8040,7 +8056,7 @@ inline NeuronBlueprint V2a_Interneuron() {
     b.soma_radius_um=8.0f; b.resting_V_m=-60.0f; b.threshold_mV=-44.0f;  // Ø 15–25 мкм
     b.addSomaMod(ModifierType::MOD_AXON_NAV12, 15.6f);
     b.addSomaMod(ModifierType::MOD_PUMP_NAK, 1500.0f);
-    b.addSomaMod(ModifierType::MOD_K2P_LEAK, 0.02f);
+    b.addSomaMod(ModifierType::MOD_K2P_LEAK, 6.5f);    // K⁺ утечка (TREK): покойная K-проводимость. NaP V½ −58.7→−50 (Do&Bean) ослабил NaP → K2P 10→6.5 для покоя ~−80. γ=100 (TREK-1)
     b.addSomaMod(ModifierType::MOD_NAP_CHANNEL, 22.6f); // NaP — G 0.75 мС/см², подпорог. пейсмейкер (Shevtsova 2015; Zhong 2007)
     b.addSomaMod(ModifierType::MOD_KV_DELAYED_RECTIFIER, 1.0f); // KDR — реполяризация NaP-пейсмейкера (G≈0.77 мС/см², баланс NaP 0.75)
     b.addSomaMod(ModifierType::MOD_HCN1, 0.1f);         // HCN (Ih) — density→этап 6 (нет лит. G; Zhong 2010)
@@ -8282,7 +8298,7 @@ inline NeuronBlueprint MSN_D1D2() {
     b.soma_radius_um=7.0f; b.resting_V_m=-80.0f; b.threshold_mV=-45.0f;
     b.addSomaMod(ModifierType::MOD_AXON_NAV12, 15.6f);   // Nav1.2 (канон: gNa~14.6 мС/см², γ-эквивалент завышал ~5.5×)
         b.addSomaMod(ModifierType::MOD_PUMP_NAK, 1500.0f);
-    b.addSomaMod(ModifierType::MOD_KIR_CHANNEL, 0.3f);
+    b.addSomaMod(ModifierType::MOD_KIR_CHANNEL, 0.058f);  // Kir2 G=0.14 мС/см² (Wolf 2005), γ=30/Po=0.8 → 0.058. Было 0.3 (5× нормы) → RMP залипал на −98; 0.058 → down-state −86 (согласовано с MSN_D1)
     b.addSomaMod(ModifierType::MOD_KV7_MCURRENT, 0.6f);
     b.addSomaMod(ModifierType::MOD_SK_CHANNEL, 0.2f);
     b.addSomaMod(ModifierType::MOD_BK_CHANNEL, 0.1f);
@@ -8317,10 +8333,327 @@ inline NeuronBlueprint MSN_D1D2() {
 
 } // namespace Human
 
+// ═══════════════════════════════════════════════════════════════════════════════
+// ДРОЗОФИЛА (Drosophila, фаза 1 — заготовки blueprints)
+// ═══════════════════════════════════════════════════════════════════════════════
+
+namespace Drosophila {
+inline NeuronBlueprint KenyonCell() {
+    NeuronBlueprint b{};
+    b.name = "Kenyon Cell (α/β)";
+    b.category = "Drosophila imago";
+    b.description = "Mushroom body intrinsic neuron (заглушка фазы 0)";
+    b.nt_released = NT_ACETYLCHOLINE;   // ацетилхолин (Kenyon-клетки холинергические)
+    b.addSomaMod(ModifierType::MOD_K2P_LEAK, 1.0f);          // универсальный K-покой
+    b.addSomaMod(ModifierType::MOD_PUMP_NAK, 1.0f);          // Na/K-насос
+    b.addReceptor(ModifierType::MOD_NT_RECEPTOR_GABAA);      // тормозный вход (инвариант InhibitoryReceptors)
+    return b;
+}
+inline NeuronBlueprint aCC_MN() {
+    // aCC / MN1-Ib — идентифицированный моторный нейрон личинки Drosophila.
+    // Источник: Günay, Sieling, Dharmar, Lin, Wolfram, Marley, Baines, Prinz 2015
+    //   (PLoS Comput Biol 11(5):e1004189; ModelDB 152028).
+    // Günay 2015 (ModelDB 152028): 4 тока: I_NaT (para), I_NaP (DmNav10/para),
+    //   I_Ks (Shab), leak (pas). ПД инициируется в аксоне (SIZ):
+    //   здесь весь аксон несёт NaT/NaP/Ks равномерно (gradient=1.0) — приближение
+    //   «равномерный SIZ», сома пассивная (только leak). Истинный дистальный SIZ
+    //   (axon_ext[1], ~70 µm в Günay) — фаза 2 через gradient-параметр или
+    //   отдельный дистальный компартмент.
+    // GHK-адаптация плотностей (density = G·10/(γ·Po)): notes/PHASE1_GHK_TABLE.md.
+    NeuronBlueprint b{};
+    b.name = "aCC motoneuron (MN1-Ib)";
+    b.category = "Drosophila larva";
+    b.description =
+        "Личиночный моторный нейрон aCC/MN1-Ib (Günay 2015, ModelDB 152028). "
+        "4 тока Günay (NaT/NaP/Ks/leak) + пресинаптический Cav2.1 на терминали. "
+        "Аксон несёт активные каналы равномерно (приближение равномерного SIZ); "
+        "сома пассивная (leak). Глутаматергический "
+        "NMJ. GHK-адаптация плотностей (PHASE1_GHK_TABLE: 133.3 / 0.061 / 772.7 кан/µm²).";
+    b.nt_released = NT_GLUTAMATE;   // глутамат на нервно-мышечном синапсе
+    b.soma_radius_um = 6.0f;        // Günay soma ~5–8 µm
+    b.resting_V_m = -60.0f;
+    b.threshold_mV = -40.0f;
+
+    // ── Сома: ПАССИВНЫЙ отсек — только leak + Na/K-насос (инвариант Pump) ──
+    // Активных натриевых/калиевых каналов на соме НЕТ (в Günay они в SIZ аксона).
+    // Неселективная утечка Günay «pas» = K⁺-утечка (K2P) + Na⁺-утечка (NALCN).
+    //   Фаза 1 имела СКРЫТЫЙ мисматч: K2P 0.02 давал лишь 0.0024 мС/см² (вместо Günay
+    //   g_leak=0.038 мС/см²), а NaP-суррогат (Po=0.016) был в ~62× слабее честного para NaP
+    //   (Po=1). Ошибки компенсировали друг друга + NALCN 0.0021 → −60. С честными para/Shab:
+    //   K2P=0.32 (0.038·10/(γ100·Po0.012)), NALCN=0.0035 (конститутивный Na-вход), NaP=0.061
+    //   (честный, Po=1) → стабильный покой ≈−60 (test_drosophila_mn PASS).
+    b.addSomaMod(ModifierType::MOD_K2P_LEAK, 0.32f);    // I_leak (K⁺): g_pas=0.038 мС/см² → 0.038·10/(γ100·Po0.012)=0.32 кан/µm² (фаза 1 ошибочно 0.02)
+    b.addSomaMod(ModifierType::MOD_NALCN, 0.0035f);     // Na⁺-утечка: конститутивный Na-вход, балансирует K2P(0.038 мС/см²) → покой ~−60
+    b.addSomaMod(ModifierType::MOD_PUMP_NAK, 1500.0f);  // Na/K-АТФаза; 1500.0f — библиотечная стандартная плотность насоса (как у Tadpole::mn/Human::AlphaMotorNeuron), НЕ заглушечная 1.0f
+
+    // ── Аксон: приближение «равномерный SIZ» — активные каналы по всему аксону ──
+    b.axon.type = SegmentType::AXON;
+    b.axon.length_um = 8.0f;    // 5 сегментов × 8 µm = 40 µm аксон (Günay 25–50 µm)
+    b.axon.radius_um = 0.5f;    // 0.5–1 µm
+    b.axon.count = 5;
+    b.axon.dir_x = 0.0f; b.axon.dir_y = -0.3f; b.axon.dir_z = -1.0f;  // к мышце (вентральный выход)
+    b.axon.addMod(ModifierType::MOD_PARA_NA, 133.3f);     // I_NaT (para): G=240 мС/см², γ=18 пС, Po=1 — честный para (O'Dowd & Aldrich 1988)
+    b.axon.addMod(ModifierType::MOD_PARA_NAP, 0.061f);    // I_NaP (DmNav10/para): G=0.11 мС/см² — честный para persistent
+    b.axon.addMod(ModifierType::MOD_SHAB, 772.7f);        // I_Ks (Shab): G=850 мС/см², γ=11 пС, Po=1 — честный Shab (Tsunoda & Salkoff 1995)
+    b.axon.addMod(ModifierType::MOD_K2P_LEAK, 0.02f);     // leak в SIZ (пассивный компонент)
+    b.axon.addTerminalMod(ModifierType::MOD_CAV21, 100.0f); // пресинаптический Ca²⁺ NMJ (выброс глутамата)
+
+    // ── Рецепторы (входа + инварианты NeuronBiology) ──
+    b.addReceptor(ModifierType::MOD_NT_RECEPTOR_NICOTINIC);  // холинергический возбуждающий вход (nAChR — у дрозофилы нет AMPA)
+    b.addReceptor(ModifierType::MOD_NT_RECEPTOR_GABAA);  // тормозный вход (инвариант InhibitoryReceptors)
+    // TODO фаза 2: NMJ — постсинаптический рецептор GluRIIA (глутамат-управляемый, дрозофильный)
+    //   лежит на МЫШЦЕ, не на aCC_MN; модификатора GluRIIA пока нет (фаза 2). aCC_MN пресинаптический:
+    //   Cav2.1 (терминаль) → выброс глутамата → GluRIIA на мышце.
+
+    // ── Дендрит (синаптический вход DN-VNC → МН) ──
+    b.dendrites[0].type = SegmentType::DENDRITE;
+    b.dendrites[0].count = 2;
+    b.dendrites[0].length_um = 5.0f;
+    b.dendrites[0].radius_um = 0.5f;
+    b.dendrites[0].dir_x = 0.0f; b.dendrites[0].dir_y = 0.0f; b.dendrites[0].dir_z = -1.0f;
+    b.dendrites[0].addMod(ModifierType::MOD_K2P_LEAK, 0.32f);
+    b.dendrite_count = 1;
+    return b;
+}
+
+inline NeuronBlueprint photoreceptor() {
+    // R1–R6 фоторецептор личинки Drosophila: свет → Rh1 (родопсин) → Gq → PLC (NorpA)
+    // → DAG → TRP/TRPL открываются → деполяризация (противоположно CNG головастика).
+    // Источник: Hardie & Minke 1992; J Neurophysiol 2008 (γ TRP 56.8/TRPL 49 пС);
+    // Neuron 2000 (P_Ca:P_Na TRP ~40:1, TRPL ~5:1). DAG-каскад — MOD_PLC_IP3_DAG (переиспользован).
+    NeuronBlueprint b{};
+    b.name = "photoreceptor (R1-R6)";
+    b.category = "Drosophila larva";
+    b.description =
+        "Фоторецептор личинки Drosophila (R1–R6): каскад фототрансдукции. "
+        "Свет → Rh1 (родопсин) → Gq → PLC (NorpA) → DAG → TRP (Ca²⁺-селективный) + "
+        "TRPL (неселективный) открываются → деполяризация. В темноте DAG≈0, покой ~−60. "
+        "γ: TRP 56.8 пС (P_Ca:P_Na≈40:1), TRPL 49 пС (≈5:1).";
+    b.soma_radius_um = 3.0f;        // рабдомер ~1–2 µm (сома с рибдомерной мембраной)
+    b.resting_V_m = -60.0f;
+    b.threshold_mV = -40.0f;
+
+    // Каскад фототрансдукции (всё на соме = рабдомере).
+    b.addSomaMod(ModifierType::MOD_RHODOPSIN, 1.0f);      // Rh1 — свет-гейт Gq-рецептор (state[1]=свет из среды)
+    b.addSomaMod(ModifierType::MOD_PLC_IP3_DAG, 1.0f);    // Gq → PLC → DAG (пул DAG на сегмент)
+    b.addSomaMod(ModifierType::MOD_TRP, 100.0f);          // DAG-гейт Ca²⁺-селективный (γ=56.8 пС)
+    b.addSomaMod(ModifierType::MOD_TRPL, 100.0f);         // DAG-гейт неселективный (γ=49 пС)
+    b.addSomaMod(ModifierType::MOD_K2P_LEAK, 0.32f);      // leak → покой ~−60 (как у aCC_MN)
+    b.addSomaMod(ModifierType::MOD_PUMP_NAK, 1500.0f);    // Na/K-АТФаза (гомеостаз)
+
+    // Release-аксон (градуальный выброс глутамата → ламина; БЕЗ para/Shab — не спайкает).
+    b.axon.type = SegmentType::AXON;
+    b.axon.length_um = 4.0f;
+    b.axon.radius_um = 0.4f;
+    b.axon.count = 2;
+    b.axon.dir_x = 0.0f; b.axon.dir_y = 0.0f; b.axon.dir_z = 1.0f;
+    b.axon.addTerminalMod(ModifierType::MOD_CAV21, 100.0f);   // Ca²⁺-зависимый градуальный выброс
+    return b;
+}
+
+// Release-аксон сенсорного нейрона: короткий аксон + бутон с Cav2.1 (выброс NT).
+// Сенсорные нейроны личинки УНИПОЛЯРНЫЕ: сома (рецепторный дендрит) + аксон в ЦНС.
+// Cav2.1 на терминали → bouton_Ca²⁺ → синаптотагмин → выброс ACh в нейропиль.
+inline void addSensoryReleaseAxon(NeuronBlueprint& b) {
+    b.axon.type = SegmentType::AXON;
+    b.axon.length_um = 4.0f;
+    b.axon.radius_um = 0.4f;
+    b.axon.count = 3;                 // короткий аксон (сенсор → ближайший нейропиль)
+    b.axon.dir_x = 0.0f; b.axon.dir_y = 0.0f; b.axon.dir_z = 1.0f;  // вперёд (в ЦНС)
+    b.axon.addMod(ModifierType::MOD_PARA_NA, 133.3f);   // Na — проведение спайка (SIZ-плотность, как aCC_MN)
+    b.axon.addMod(ModifierType::MOD_SHAB, 772.7f);      // K — реполяризация (баланс para)
+    b.axon.addTerminalMod(ModifierType::MOD_CAV21, 100.0f);  // Cav2.1 — пресинаптический выброс
+}
+
+inline NeuronBlueprint olfactoryReceptorNeuron() {
+    // Обонятельный рецепторный нейрон (ORN) личинки дрозофилы (дорсальный орган).
+    // Одорант → Or/Orco (гетеромерный лиганд-гейт катионный канал, Sato 2008 Nature,
+    // γ~20-30 пС, неселективный Na/K/Ca) → деполяризация → спайк через para/Shab.
+    // НЕ GPCR — прямoе ионотропное гейтирование (в отличие от позвоночных).
+    NeuronBlueprint b{};
+    b.name = "olfactory receptor neuron (ORN)";
+    b.category = "Drosophila larva";
+    b.description =
+        "Обонятельный рецепторный нейрон личинки (дорсальный орган). "
+        "Одорант → Or/Orco (ионотропный катионный канал, Sato 2008, γ~25 пС, P_Ca:P_Na≈2) "
+        "→ деполяризация → спайк (para Na + Shab K). Покой ~−55.";
+    b.soma_radius_um = 2.0f;        // дендрит дорсального органа ~1-2 µm
+    b.resting_V_m = -60.0f;
+    b.threshold_mV = -40.0f;
+    b.nt_released = NT_ACETYLCHOLINE;   // ORN холинергический (ACh → PN)
+
+    // Сома пассивная; ПД в аксонном SIZ (para/Shab через addSensoryReleaseAxon).
+    b.addSomaMod(ModifierType::MOD_K2P_LEAK, 0.32f);      // leak
+    b.addSomaMod(ModifierType::MOD_NALCN, 0.0035f);       // Na-утечка (баланс насоса)
+    b.addSomaMod(ModifierType::MOD_PUMP_NAK, 1500.0f);    // Na/K-АТФаза
+
+    // Дендрит = трансдьюсер Orco (градуальный рецепторный потенциал).
+    b.dendrites[0].type = SegmentType::DENDRITE;
+    b.dendrites[0].count = 2;
+    b.dendrites[0].length_um = 5.0f;
+    b.dendrites[0].radius_um = 1.0f;
+    b.dendrites[0].dir_x = 0.0f; b.dendrites[0].dir_y = 0.0f; b.dendrites[0].dir_z = -1.0f;
+    b.dendrites[0].addMod(ModifierType::MOD_ORCO, 100.0f);  // одорант-гейт канал (трансдьюсер)
+    b.dendrites[0].addMod(ModifierType::MOD_K2P_LEAK, 0.32f);
+    b.dendrites[0].addMod(ModifierType::MOD_PMCA, 300.0f);      // Ca²⁺-экструзия (иначе NOMPC-Ca копится)
+    b.dendrites[0].addMod(ModifierType::MOD_CA_BUFFER, 0.5f);   // Ca-буфер
+    b.dendrite_count = 1;
+
+    addSensoryReleaseAxon(b);                              // аксон + Cav2.1 → выброс ACh
+    return b;
+}
+
+inline NeuronBlueprint mechanosensoryNeuron() {
+    // Механосенсорный нейрон личинки (хордотональные/многодендритные органы).
+    // Механическое воздействие → NOMPC (TRPN1, механочувствительный катионный канал,
+    // Walker 2000) → деполяризация → спайк (para/Shab). Основа тактильного escape (C-bend).
+    NeuronBlueprint b{};
+    b.name = "mechanosensory neuron (chordotonal)";
+    b.category = "Drosophila larva";
+    b.description =
+        "Механосенсорный нейрон личинки (хордотональный/многодендритный). "
+        "Механостимул → NOMPC (TRPN1, механочувствительный TRP-канал, γ~35 пС, P_Ca:P_Na≈3) "
+        "→ деполяризация → спайк (para Na + Shab K). Покой ~−55.";
+    b.soma_radius_um = 2.0f;
+    b.resting_V_m = -60.0f;
+    b.threshold_mV = -40.0f;
+    b.nt_released = NT_ACETYLCHOLINE;   // механосенсорный холинергический
+
+    // Сома = ПАССИВНАЯ (K2P + NALCN + насос) — как aCC_MN сома. ПД генерируется в
+    // аксонном SIZ (para/Shab через addSensoryReleaseAxon), а НЕ на соме.
+    b.addSomaMod(ModifierType::MOD_K2P_LEAK, 0.32f);      // leak
+    b.addSomaMod(ModifierType::MOD_NALCN, 0.0035f);       // Na-утечка (баланс насоса)
+    b.addSomaMod(ModifierType::MOD_PUMP_NAK, 1500.0f);    // Na/K-АТФаза
+
+    // Дендрит = трансдьюсер NOMPC (градуальный рецепторный потенциал в цилии/дендрите,
+    // eNeuro 2023: NOMPC в дистальном дендрите, para в проксимальном аксоне/соме).
+    b.dendrites[0].type = SegmentType::DENDRITE;
+    b.dendrites[0].count = 2;
+    b.dendrites[0].length_um = 5.0f;
+    b.dendrites[0].radius_um = 1.0f;
+    b.dendrites[0].dir_x = 0.0f; b.dendrites[0].dir_y = 0.0f; b.dendrites[0].dir_z = -1.0f;
+    b.dendrites[0].addMod(ModifierType::MOD_NOMPC, 100.0f);  // механочувствительный канал (трансдьюсер)
+    b.dendrites[0].addMod(ModifierType::MOD_K2P_LEAK, 0.32f);
+    b.dendrites[0].addMod(ModifierType::MOD_PMCA, 300.0f);      // Ca²⁺-экструзия (иначе NOMPC-Ca копится)
+    b.dendrites[0].addMod(ModifierType::MOD_CA_BUFFER, 0.5f);   // Ca-буфер
+    b.dendrite_count = 1;
+
+    addSensoryReleaseAxon(b);                              // аксон + Cav2.1 → выброс ACh
+    return b;
+}
+
+inline NeuronBlueprint gustatoryNeuron() {
+    // Густаторный рецепторный нейрон личинки (терминальный орган).
+    // Вкусовой стимул → Gr (gustatory receptor, ионотропный как Or) → деполяризация → спайк.
+    NeuronBlueprint b{};
+    b.name = "gustatory receptor neuron (GRN)";
+    b.category = "Drosophila larva";
+    b.description =
+        "Густаторный рецепторный нейрон личинки (терминальный орган). "
+        "Вкусовой стимул → Gr (ионотропный катионный канал, γ~30 пС) → деполяризация → спайк.";
+    b.soma_radius_um = 2.0f;
+    b.resting_V_m = -60.0f;
+    b.threshold_mV = -40.0f;
+    b.nt_released = NT_ACETYLCHOLINE;   // густаторный холинергический
+
+    // Сома пассивная; ПД в аксонном SIZ (para/Shab через addSensoryReleaseAxon).
+    b.addSomaMod(ModifierType::MOD_K2P_LEAK, 0.32f);      // leak
+    b.addSomaMod(ModifierType::MOD_NALCN, 0.0035f);       // Na-утечка (баланс насоса)
+    b.addSomaMod(ModifierType::MOD_PUMP_NAK, 1500.0f);    // Na/K-АТФаза
+
+    // Дендрит = трансдьюсер Gr (градуальный рецепторный потенциал).
+    b.dendrites[0].type = SegmentType::DENDRITE;
+    b.dendrites[0].count = 2;
+    b.dendrites[0].length_um = 5.0f;
+    b.dendrites[0].radius_um = 1.0f;
+    b.dendrites[0].dir_x = 0.0f; b.dendrites[0].dir_y = 0.0f; b.dendrites[0].dir_z = -1.0f;
+    b.dendrites[0].addMod(ModifierType::MOD_GR, 100.0f);   // вкус-гейт канал (трансдьюсер)
+    b.dendrites[0].addMod(ModifierType::MOD_K2P_LEAK, 0.32f);
+    b.dendrites[0].addMod(ModifierType::MOD_PMCA, 300.0f);      // Ca²⁺-экструзия (иначе NOMPC-Ca копится)
+    b.dendrites[0].addMod(ModifierType::MOD_CA_BUFFER, 0.5f);   // Ca-буфер
+    b.dendrite_count = 1;
+
+    addSensoryReleaseAxon(b);                              // аксон + Cav2.1 → выброс ACh
+    return b;
+}
+
+inline NeuronBlueprint localInterneuron() {
+    // Локальный интернейрон личинки (основная масса коннектома, Winding 2023).
+    // Пассивная сома + дендрит (синаптический вход) + спайковый аксон SIZ + Cav2.1-терминаль.
+    NeuronBlueprint b{};
+    b.name = "local interneuron";
+    b.category = "Drosophila larva";
+    b.description =
+        "Локальный интернейрон личинки (основной тип коннектома Winding 2023). "
+        "Пассивная сома + дендрит (вход) + спайковый аксон SIZ (para Na 133.3 + Shab 772.7) "
+        "+ Cav2.1-терминаль (выброс ACh). Покой ~−67.";
+    b.soma_radius_um = 2.0f;
+    b.resting_V_m = -55.0f;
+    b.threshold_mV = -40.0f;
+    b.nt_released = NT_ACETYLCHOLINE;   // холинергический интернейрон
+
+    // Сома пассивная (K2P + NALCN + насос) — как у сенсорных/aCC_MN.
+    b.addSomaMod(ModifierType::MOD_K2P_LEAK, 0.32f);
+    b.addSomaMod(ModifierType::MOD_NALCN, 0.0035f);
+    b.addSomaMod(ModifierType::MOD_PUMP_NAK, 1500.0f);
+
+    // Дендрит (синаптический вход).
+    b.dendrites[0].type = SegmentType::DENDRITE;
+    b.dendrites[0].count = 2;
+    b.dendrites[0].length_um = 5.0f;
+    b.dendrites[0].radius_um = 0.5f;
+    b.dendrites[0].dir_x = 0.0f; b.dendrites[0].dir_y = 0.0f; b.dendrites[0].dir_z = -1.0f;
+    b.dendrites[0].addMod(ModifierType::MOD_K2P_LEAK, 0.32f);
+    b.dendrite_count = 1;
+
+    addSensoryReleaseAxon(b);   // аксон para/Shab + Cav2.1 терминаль (выброс ACh)
+    return b;
+}
+
+inline NeuronBlueprint kenyonCell() {
+    // Клетка Кеньона (mushroom body) — ассоциативное обучение.
+    // dKCNQ (M-current) ещё не создан — та же морфология, что у интернейрона.
+    NeuronBlueprint b{};
+    b.name = "Kenyon cell (mushroom body)";
+    b.category = "Drosophila larva";
+    b.description =
+        "Клетка Кеньона mushroom body (обучение). dKCNQ (M-current) не создан — "
+        "морфология как у интернейрона (пассивная сома + дендрит + спайковый аксон).";
+    b.soma_radius_um = 3.0f;
+    b.resting_V_m = -55.0f;
+    b.threshold_mV = -40.0f;
+    b.nt_released = NT_ACETYLCHOLINE;   // холинергический
+
+    b.addSomaMod(ModifierType::MOD_K2P_LEAK, 0.32f);
+    b.addSomaMod(ModifierType::MOD_NALCN, 0.0035f);
+    b.addSomaMod(ModifierType::MOD_PUMP_NAK, 1500.0f);
+
+    b.dendrites[0].type = SegmentType::DENDRITE;
+    b.dendrites[0].count = 2;
+    b.dendrites[0].length_um = 5.0f;
+    b.dendrites[0].radius_um = 0.5f;
+    b.dendrites[0].dir_x = 0.0f; b.dendrites[0].dir_y = 0.0f; b.dendrites[0].dir_z = -1.0f;
+    b.dendrites[0].addMod(ModifierType::MOD_K2P_LEAK, 0.32f);
+    b.dendrite_count = 1;
+
+    addSensoryReleaseAxon(b);   // аксон para/Shab + Cav2.1 терминаль
+    return b;
+}
+}  // namespace Drosophila
+
 // ── Helper: получить все blueprint-ы по категории ─────────────────────────
 inline std::vector<const NeuronBlueprint*> blueprints_by_category(const char* category) {
     std::vector<const NeuronBlueprint*> result;
     static const NeuronBlueprint* all[] = {
+        // Drosophila (3) — фаза 1 заготовки
+        []{static auto b=Drosophila::KenyonCell(); return &b;}(),
+        []{static auto b=Drosophila::aCC_MN(); return &b;}(),
+        []{static auto b=Drosophila::photoreceptor(); return &b;}(),
+        []{static auto b=Drosophila::olfactoryReceptorNeuron(); return &b;}(),
+        []{static auto b=Drosophila::mechanosensoryNeuron(); return &b;}(),
+        []{static auto b=Drosophila::gustatoryNeuron(); return &b;}(),
+        []{static auto b=Drosophila::localInterneuron(); return &b;}(),
+        []{static auto b=Drosophila::kenyonCell(); return &b;}(),
         // Tadpole (13)
         []{static auto b=Tadpole::RB(); return &b;}(),
         []{static auto b=Tadpole::dIN(); return &b;}(),

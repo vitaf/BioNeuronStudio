@@ -75,7 +75,7 @@
 - **基因流水线**：Nucleus→NucleusSnapshot 转换器，通过 opaque API 的 core_get_nucleus_snapshot。
 - **尾部物理**：航向来自 myotome.total_turn_torque()，神经丘与尾部弯曲同步。
 - **CPU/GPU 修复**：/opt/mindcopy/lib 已添加到已安装软件包的 GPU .so 搜索路径。
-- **docs**：跨项目审计，README/CLAUDE/relnotes 已更新。
+- **docs**：跨项目审计，README/DOC/relnotes 已更新。
 - **测试**：Myotome 12/12、GenePipeline 3/3、DB 新方法 12/12、Orch 28/28，总计 55+。
 
 ## v0.38.9（2026-07-10）——尾部-肌节物理 + BION v9
@@ -102,7 +102,7 @@
 - **神经元库**：MSN_D2 修复、MN 胆碱能、HCN×6 起搏器、枝形轴突、DA 无长突细胞 D2
 - **模板**：最小生物通道集（K2P/KIR/Ca/SK/KV42）+ extra_ions
 - **实验**：16 个 .bexp → 相对路径，带内容的 README
-- **文档**：9 个 README/CLAUDE/MIGRATION → BION v8，测试：228
+- **文档**：9 个 README/DOC/MIGRATION → BION v8，测试：228
 - **生物审计测试**：10 个测试（PASS），已验证 MOD_TYPE_COUNT=123
 - **CPG 模板**：PASS（66.7s），交替保持
 

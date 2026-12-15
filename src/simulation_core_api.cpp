@@ -6,6 +6,7 @@
 // Compiled with Core headers only (no Studio headers) to avoid type conflicts.
 #include "types.h"
 #include "bion_loader.h"
+#include "modifier_helpers.h"
 #include "modifier_interface.h"
 #include "kernel_dispatch.h"
 #include "plugin_manager.h"
@@ -17,6 +18,14 @@ extern "C" {
 BionData* core_load_bion(const char* filename) {
     BionData* data = new BionData;
     int ret = bion_load_host(filename, data);
+    if (ret != 0) { delete data; return nullptr; }
+    return data;
+}
+
+BionData* core_load_bion_capacity(const char* filename,
+                                  uint32_t seg_headroom, uint32_t conn_headroom, uint32_t syn_headroom) {
+    BionData* data = new BionData;
+    int ret = bion_load_host_capacity(filename, data, seg_headroom, conn_headroom, syn_headroom);
     if (ret != 0) { delete data; return nullptr; }
     return data;
 }
@@ -39,6 +48,9 @@ uint32_t core_num_synapses(BionData* d)    { return d->num_synapses; }
 int      core_synapse_size()               { return (int)sizeof(Synapse); }
 uint32_t core_num_connections(BionData* d) { return d->num_connections; }
 uint32_t core_num_neurons(BionData* d)     { return d->num_neurons; }
+uint32_t core_seg_capacity(BionData* d)    { return d->seg_capacity; }
+uint32_t core_conn_capacity(BionData* d)   { return d->conn_capacity; }
+uint32_t core_syn_capacity(BionData* d)    { return d->syn_capacity; }
 uint8_t  core_mode(BionData* d)            { return d->header.mode; }
 
 Segment*          core_segments_ptr(BionData* d)    { return d->segments; }
@@ -61,8 +73,8 @@ float    core_seg_atp(Segment* s)          { return s->ATP_level; }
 float    core_seg_temperature(Segment* s)  { return s->temperature; }
 float    core_seg_transcription(Segment* s){ return s->transcription_signal; }
 uint8_t  core_seg_modcount(Segment* s)     { return s->modifier_count; }
-uint8_t  core_seg_modtype(Segment* s, int idx) { return s->modifiers[idx].type; }
-Modifier* core_seg_modifier(Segment* s, int idx) { return &s->modifiers[idx]; }
+uint8_t  core_seg_modtype(Segment* s, int idx) { return seg_modifier(s, idx).type; }
+Modifier* core_seg_modifier(Segment* s, int idx) { return &seg_modifier(s, idx); }
 float    core_seg_pos_x(Segment* s)          { return s->position.x; }
 float    core_seg_pos_y(Segment* s)          { return s->position.y; }
 float    core_seg_pos_z(Segment* s)          { return s->position.z; }
@@ -73,10 +85,11 @@ float    core_seg_length(Segment* s)        { return s->length; }
 float    core_seg_radius(Segment* s)        { return s->radius; }
 uint32_t core_seg_neuron_id(Segment* s)    { return s->neuron_id; }
 uint8_t  core_seg_segtype(Segment* s)      { return s->segment_type; }
+uint8_t  core_seg_deleted(Segment* s)      { return s->reserved1[0]; }  // tombstone
 double*  core_seg_intra_ions(Segment* s)   { return s->intra_ions; }
 double*  core_seg_extra_ions(Segment* s)   { return s->extra_ions; }
-float*   core_seg_intra_nt(Segment* s)     { return s->intra_nt; }
-float*   core_seg_nt_ptr(Segment* s)           { return s->neurotransmitter; }
+float*   core_seg_intra_nt(Segment* s)     { return g_nt_storage + s->nt_offset; }
+float*   core_seg_nt_ptr(Segment* s)           { return g_nt_storage + s->nt_offset + g_nt_count; }
 
 // ── Synapse field accessors ───────────────────────────────────────────
 
@@ -88,7 +101,7 @@ float    core_syn_weight(Synapse* s)       { return s->weight; }
 float    core_syn_delay(Synapse* s)        { return s->delay; }
 float    core_syn_pre_area(Synapse* s)     { return s->pre_area; }
 float    core_syn_post_area(Synapse* s)    { return s->post_area; }
-float*   core_syn_cleft_nt(Synapse* s)     { return s->cleft_neurotransmitter; }
+float*   core_syn_cleft_nt(Synapse* s)     { return g_nt_storage + s->nt_offset; }
 uint8_t  core_syn_pre_ar_count(Synapse* s) { return s->pre_autoreceptor_count; }
 uint8_t  core_syn_post_r_count(Synapse* s) { return s->post_receptor_count; }
 Modifier* core_syn_pre_ar(Synapse* s, int idx)  { return &s->pre_autoreceptors[idx]; }
@@ -126,18 +139,20 @@ void core_set_bio_mode() {
 }
 
 void core_set_arb_mode() {
-    active_library = arbitrary_library;
+    active_library = reinterpret_cast<ModifierFuncCtx*>(arbitrary_library);
     active_modulators = arbitrary_modulators;
 }
 
 // ── Dispatch ──────────────────────────────────────────────────────────
 
 float core_modifier_current(uint8_t mode, uint8_t type, Modifier* mod, Segment* seg, float dt) {
-    return dispatch_modifier_current(mode, type, mod, seg, dt);
+    (void)mode;
+    return (float)dispatch_modifier_current(type, mod, seg, dt, &g_soa);
 }
 
 float core_release_modulator(uint8_t mode, uint8_t type, Modifier* mod, float* cleft_nt, float dt) {
-    return dispatch_release_modulator(mode, type, mod, cleft_nt, dt);
+    (void)mode;
+    return dispatch_release_modulator(type, mod, cleft_nt, dt);
 }
 
 int core_has_myelin(Segment* seg) {
@@ -158,9 +173,9 @@ double   core_mod_density(void* mod)  { return ((Modifier*)mod)->density; }
 // core_get_nucleus_snapshot и др. consolidation-функции уже в libbiocore_gcc.a.
 // Их сигнатуры с extern "C" автоматически разрешаются через opaque API (void* ↔ типизированные указатели).
 
-// Хелпер: размер Nucleus для выделения буфера (GENE_COUNT=46 → 412 байт)
+// Хелпер: размер Nucleus для выделения буфера (GENE_COUNT=57 → 500 байт)
 size_t core_nucleus_size() {
-    return sizeof(Nucleus);  // 412 байт, verified by static_assert в types.h
+    return sizeof(Nucleus);  // 500 байт, verified by static_assert в types.h
 }
 
 // core_set_nucleus определена в libbiocore_gcc.a (simulation_host.cpp) — линкуется напрямую
@@ -171,6 +186,18 @@ size_t core_nucleus_size() {
 extern "C" void core_run_tick(Segment* segments, uint32_t num_segments,
                                IntraConnection* connections, uint32_t num_connections,
                                Synapse* synapses, uint32_t num_synapses,
+                               uint8_t mode, uint64_t* tick_count, float dt,
+                               CurrentStimulus* stimuli, uint32_t* stimulus_count,
+                               VoltageClamp* vclamps, uint32_t* vclamp_count,
+                               RampStimulus* ramps, uint32_t* ramp_count,
+                               IonInjection* ion_inj, uint32_t* ion_inj_count,
+                               LigandInjection* lig_inj, uint32_t* lig_inj_count,
+                               MechanoStimulus* mechano, uint32_t* mechano_count);
+
+// Рост топологии — счётчики по указателю + capacity (ликуется из simulation_host.cpp).
+extern "C" void core_run_tick_growing(Segment* segments, uint32_t* num_segments, uint32_t max_segments,
+                               IntraConnection* connections, uint32_t* num_connections, uint32_t max_connections,
+                               Synapse* synapses, uint32_t* num_synapses, uint32_t max_synapses,
                                uint8_t mode, uint64_t* tick_count, float dt,
                                CurrentStimulus* stimuli, uint32_t* stimulus_count,
                                VoltageClamp* vclamps, uint32_t* vclamp_count,

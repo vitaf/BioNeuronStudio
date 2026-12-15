@@ -17,7 +17,7 @@ struct Color { float r = 1, g = 1, b = 1, a = 1; };
 // ── Константы ────────────────────────────────────────────────────────────
 constexpr int ION_COUNT   = 6;   // Na+, K+, Ca2+, Cl-, Mg2+, A-
 constexpr int ION_MAX     = 8;   // физический максимум слотов (запас)
-constexpr int NT_COUNT    = 15;  // 15 нейромедиаторов (как в Core types.h, +NT_CAPSAICIN)
+constexpr int NT_COUNT    = 17;  // 17 нейромедиаторов (15 позвоночных + октопамин + тирамин)
 // Индексы нейромедиаторов (синхронизированы с Core types.h)
 constexpr int NT_GLUTAMATE      = 0;
 constexpr int NT_GABA           = 1;
@@ -143,6 +143,8 @@ inline const char* NeurotransmitterName(int idx) {
         "data.nt.magnesium",                // 12 Магний (Mg²⁺)
         "data.nt.nicotine",                 // 13 Никотин
         "data.nt.capsaicin",                // 14 Капсаицин
+        "data.nt.octopamine",               // 15 Октопамин
+        "data.nt.tyramine",                 // 16 Тирамин
     };
     return (idx >= 0 && idx < NT_COUNT) ? i18n_tr(keys[idx]) : "???";
 }
@@ -394,9 +396,43 @@ enum class ModifierType : uint16_t {
     MOD_KIR22                       = 208,   // Kir2.2 (KCNJ12) inward rectifier K⁺: γ=36 пС, Ba²⁺ 2.8 µM
     MOD_KCA31                       = 209,   // KCa3.1 (KCNN4/SK4) Ca²⁺-активируемый K⁺: γ=25 пС, EC50 188 нМ, TRAM-34
     MOD_TRPC3                       = 210,   // TRPC3 неселективный катионный: γ=60 пС, P_Ca:P_Na=1.62, DAG, Pyr3
-    MOD_TRPM7                       = 211    // TRPM7 chanzyme: γ=40 пС, P_Ca/P_Na=0.34, Mg²⁺-ингибируемый
+    MOD_TRPM7                       = 211,   // TRPM7 chanzyme: γ=40 пС, P_Ca/P_Na=0.34, Mg²⁺-ингибируемый
+    MOD_PARA_NA                     = 217,   // para (DmNav) transient Na⁺ дрозофилы: m³h, O'Dowd & Aldrich 1988, γ=18 пС (VGSC-аналог)
+    MOD_SHAB                        = 218,   // Shab (Kv2) delayed-rectifier K⁺ (I_Ks): m⁴, Tsunoda & Salkoff 1995, γ=11 пС
+    MOD_PARA_NAP                    = 219,   // para persistent Na⁺ (DmNav10): m¹, O'Dowd & Aldrich 1988, γ=18 пС
+    MOD_GLURIIA                     = 220,   // GluRIIA (NMJ постсинаптический дрозофилы): катионный Ca²⁺-проницаемый, γ=150 пС
+    MOD_GLUCL                       = 221,   // GluClα: глутамат-управляемый Cl⁻ (тормозный глутамат)
+    MOD_HISCL                       = 222,   // HisCl2/Ort: гистамин-управляемый Cl⁻ (быстрый тормозной)
+    MOD_EAG                         = 223,   // eag (KCNH): K⁺-канал, V½=−34, γ=2 пС
+    MOD_OCTB1R                      = 224,   // Octβ1R: октопамин β1-рецептор (Gs→cAMP)
+    MOD_TYRR                        = 225,   // TyrR: тирамин-рецептор (Gi→cAMP↓)
+    MOD_RHODOPSIN                   = 226,   // Rh1: свет-гейт Gq-рецептор (фототрансдукция)
+    MOD_TRP                         = 227,   // TRP: DAG-гейт Ca²⁺-селективный (P_Ca:P_Na≈40:1)
+    MOD_TRPL                        = 228,   // TRPL: DAG-гейт неселективный (P_Ca:P_Na≈5:1)
+    MOD_ORCO                        = 229,   // Orco (Or83b): одорант-гейт неселективный катионный канал
+    MOD_NOMPC                       = 230,   // NOMPC (TRPN1): механочувствительный катионный канал
+    MOD_GR                          = 231,   // Gr (gustatory receptor): вкус-гейт катионный канал
+    // Нейропептидные GPCR личинки дрозофилы (#153)
+    MOD_NPFR                        = 232,   // NPFR: neuropeptide F-рецептор (Gi/o → GIRK)
+    MOD_DMSR1                       = 233,   // DmsR-1: миосупрессин-рецептор (Gi/o → GIRK)
+    MOD_DMSR2                       = 234,   // DmsR-2: миосупрессин-рецептор (Gi/o → GIRK)
+    MOD_CRZR                        = 235,   // CrzR: corazonin-рецептор (Gq → IP3/DAG)
+    MOD_PK2R1                       = 236,   // PK2-R1: pyrokinin-2-рецептор (Gq)
+    MOD_PK2R2                       = 237,   // PK2-R2: pyrokinin-2-рецептор (Gq)
+    MOD_CAPAR                        = 238,   // CapaR: CAPA-рецептор (Gq → IP3/DAG)
+    MOD_DH44R1                       = 239,   // DH44-R1: diuretic hormone 44 рецептор (Gs → cAMP)
+    MOD_DH44R2                       = 240,   // DH44-R2 (Gs → cAMP)
+    MOD_DH31R                        = 241,   // DH31-R (Gs → cAMP)
+    MOD_CGMP_PKG                     = 242,   // пул cGMP/PKG (рецепторная GC → cGMP)
+    MOD_EHR                          = 243,   // EHR: eclosion hormone-рецептор (GC → cGMP)
+    MOD_ITPR                         = 244,   // ITP-рецептор (Gyc76C, GC → cGMP)
+    MOD_INR                          = 245,   // InR: инсулиновый рецептор (RTK → фосфо-Akt)
+    MOD_TORSO                        = 246,   // Torso: RTK → Ras/MAPK → фосфо-ERK
+    MOD_NAVB4                        = 247,   // NaVβ4 (β4-субъединица Nav1.6): углубляет инактивацию (аксон/AIS)
+    MOD_ANKG                         = 248,   // Ankyrin-G (ANK3): якорит Nav1.6 в AIS/узлы
+    MOD_P38_MAPK                     = 249    // p38 MAPK: Ser553→Nedd4-2→эндоцитоз Nav1.6
 };
-constexpr int MOD_TYPE_COUNT = 212;  // синхронизировано с Core types.h (типы 0..211)
+constexpr int MOD_TYPE_COUNT = 250;  // синхронизировано с Core types.h (типы 0..249)
 
 inline const char* ModifierName(ModifierType t) {
     // Единый источник — Core (.info + плагины), с учётом языка
@@ -617,29 +653,28 @@ struct SegmentSnapshot {
     float prev_V_m = -70.0f;             // для вычисления dV/dt
     float intra_ions[ION_MAX] = {};      // Na, K, Ca, Cl, Mg, A-
     float extra_ions[ION_MAX] = {};      // Na, K, Ca, Cl, Mg (внеклеточные)
-    float intra_nt[NT_COUNT] = {};       // внутриклеточные нейромедиаторы/лиганды
-    float neurotransmitters[NT_COUNT] = {};  // 12 типов
+    std::vector<float> intra_nt;         // внутриклеточные нейромедиаторы (динамически)
+    std::vector<float> neurotransmitters; // внеклеточные NT (динамически)
     float temperature = 37.0f;           // локальная температура (°C)
     float ATP_level = 1.0f;              // уровень ATP (mM) — согласовано с cpg_config.h (build_cpg), иначе NaK-насос выключен
     float I_buffer = 0.0f;               // буфер тока (из Core)
     float transcription_signal = 0.0f;   // транскрипционный сигнал (0..1)
     float ER_Ca2 = 0.5f;                 // v10: [Ca²⁺] в ЭПР (mM)
     uint8_t modifier_count = 0;
-    Modifier modifiers[MAX_MODIFIERS_PER_SEGMENT] = {};
+    std::vector<Modifier> modifiers;   // динамически (SoA, без потолка)
 
     void add_modifier(ModifierType t, float density) {
-        if (modifier_count < MAX_MODIFIERS_PER_SEGMENT) {
-            Modifier& m = modifiers[modifier_count++];
-            m.type = static_cast<uint8_t>(t);
-            m.density = density;
-        }
+        Modifier m{};
+        m.type = static_cast<uint8_t>(t);
+        m.density = density;
+        modifiers.push_back(m);
+        modifier_count = (uint8_t)modifiers.size();
     }
 
     void remove_modifier(int idx) {
-        if (idx >= 0 && idx < modifier_count) {
-            for (int i = idx; i < modifier_count - 1; ++i)
-                modifiers[i] = modifiers[i + 1];
-            --modifier_count;
+        if (idx >= 0 && idx < (int)modifiers.size()) {
+            modifiers.erase(modifiers.begin() + idx);
+            modifier_count = (uint8_t)modifiers.size();
         }
     }
 };
@@ -668,7 +703,7 @@ struct SynapseSnapshot {
     float delay = 1.0f;
     float pre_area = 0.1f;   // μm² — active zone ~0.05-0.2
     float post_area = 0.1f;  // μm² — PSD ~0.05-0.5
-    float cleft_nt[NT_COUNT] = {};
+    std::vector<float> cleft_nt;   // NT в синаптической щели (динамически)
 
     // Пресинаптические ауторецепторы (модуляторы выброса)
     Modifier pre_autoreceptors[MAX_PRE_AUTORECEPTORS] = {};
@@ -706,7 +741,7 @@ struct InstanceInfo {
     Vec3     location = {0, 0, 0};  // <location> x,y,z — смещение клетки
 };
 
-// ── Гены (полный набор, соответствует Core GENE_COUNT=46) ───────────────────
+// ── Гены (полный набор, соответствует Core GENE_COUNT=57) ───────────────────
 static constexpr int GENE_COUNT_STUDIO = 57;  // matches Core GENE_COUNT
 // Пластичность (0-19)
 #define GENE_STUDIO_CREB        0

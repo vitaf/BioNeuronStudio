@@ -279,9 +279,9 @@ TEST(SerializationExt, SaveLoadRebuildsNeurons) {
 // ═══════════════════════════════════════════════════════════════════
 TEST(SerializationExt, BionConstants) {
     EXPECT_EQ(BION_MAGIC, 0x42494F4Eu);
-    EXPECT_EQ(BION_VERSION, 14u);
+    EXPECT_EQ(BION_VERSION, 15u);
     EXPECT_EQ(BION_VERSION_MIN, 3u);
-    EXPECT_EQ(BION_VERSION_MAX, 14u);
+    EXPECT_EQ(BION_VERSION_MAX, 15u);
     EXPECT_EQ(MODE_BIOLOGICAL, 0u);
     EXPECT_EQ(MODE_ARBITRARY, 1u);
 }
@@ -305,32 +305,21 @@ TEST(SerializationExt, SegmentTailOffsets) {
     // core_seg_size() возвращает sizeof(Segment) из libbiocore_gcc.a
     int seg_sz = core_seg_size();
 
-    // Вычисляем офсеты хвостовых полей относительно начала сегмента
-    // (должны совпадать с offsetof в Core types.h и OFF_I_BUF в simulation_bridge.cpp)
-    constexpr int OFF_VM       = 40;    // не изменился
-    constexpr int OFF_I_BUF_V8 = 3128;  // v14: I_buffer 8-aligned
-    constexpr int OFF_ATP_V8   = 3120;
+    // v16: Segment 312 байт (NT/моды → SoA offset; length/radius/ATP/temp/transcription/ER_Ca2 double).
+    // Раньше 3216 (v14, плотные modifiers[32]).
+    EXPECT_EQ(seg_sz, 312);
 
-    // Размер сегмента 3216 (v14: I_buffer 8-aligned)
-    EXPECT_EQ(seg_sz, 3216);
-    // Хвостовые поля ПОСЛЕ modifiers[32] = 296 + 32*88 = 3112
-    // modifier_count(1) + segment_type(1) + reserved(6) = 8 байт → ATP на 3120
-    EXPECT_GT(seg_sz, OFF_I_BUF_V8);
-    EXPECT_GT(OFF_I_BUF_V8, OFF_VM);  // I_buffer после V_m (очевидно, но страхует)
-
-    // Проверяем что core_seg_size() возвращает правильное значение
-    SUCCEED() << "Segment tail offsets verified: sizeof(Segment)=" << seg_sz
-              << " (expected 3216 for v14)";
+    SUCCEED() << "sizeof(Segment)=" << seg_sz << " (312 for v16 sparse)";
 }
 
 // ═══════════════════════════════════════════════════════════════════
 TEST(SerializationExt, StructSizes) {
     EXPECT_EQ(sizeof(BionModifier), 88u);
-    EXPECT_EQ(sizeof(BionSegment), 3216u);   // v14: I_buffer 8-aligned
+    EXPECT_EQ(sizeof(BionSegment), 312u);    // v16: NT+моды → offset; double-поля
     EXPECT_EQ(sizeof(BionNeuron), 24u);
     EXPECT_EQ(sizeof(BionIntraConnection), 16u);  // v9: +_pad
-    EXPECT_EQ(sizeof(BionSynapse), 1568u);   // v14: post_receptors 8-aligned
-    EXPECT_EQ(sizeof(BionNucleus), 412u);    // v8: GENE_COUNT 36→46
+    EXPECT_EQ(sizeof(BionSynapse), 1512u);   // v16: NT → nt_offset
+    EXPECT_EQ(sizeof(BionNucleus), 52u);     // v16: гены → gene_offset/gene_count
     EXPECT_EQ(sizeof(BionNetworkHeader), 100u);  // v10: +file_sz_* fields
 }
 
@@ -340,9 +329,10 @@ TEST(SerializationExt, StructSizes) {
 // ═══════════════════════════════════════════════════════════════════
 TEST(SerializationExt, CrossValidateStudioCoreSizes) {
     // Эти размеры критичны: несовпадение → неверные оффсеты в памяти → SEGFAULT
-    constexpr size_t CORE_SEGMENT_SIZE  = 3216;  // v14: I_buffer 8-aligned
-    constexpr size_t CORE_SYNAPSE_SIZE  = 1568;
-    constexpr size_t CORE_NUCLEUS_SIZE  = 412;
+    constexpr size_t CORE_SEGMENT_SIZE  = 312;   // v16: SoA offset + double
+    constexpr size_t CORE_SYNAPSE_SIZE  = 1512;
+    // Studio BionNucleus = 52 байта (v16 sparse: gene_offset/gene_count; static_assert).
+    constexpr size_t CORE_NUCLEUS_SIZE  = 52;    // v16 sparse Nucleus
     EXPECT_EQ(sizeof(BionSegment), CORE_SEGMENT_SIZE);
     EXPECT_EQ(sizeof(BionSynapse),  CORE_SYNAPSE_SIZE);
     EXPECT_EQ(sizeof(BionNucleus),  CORE_NUCLEUS_SIZE);
