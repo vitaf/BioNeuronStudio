@@ -5256,7 +5256,7 @@ inline NeuronBlueprint DorsalRaphe() {
     b.description_en="Serotonergic neuron of the dorsal raphe nucleus. Diffuse cortical projection. Mood, anxiety, sleep, appetite. 5-HT1A autoreceptor (somatodendritic). TPH2 — serotonin synthesis. SSRI target. Pacemaker (tonic 1-5 Hz).";  // английское описание
     b.description_zh="背侧中缝核5-羟色胺能神经元。弥散性皮层投射。情绪、焦虑、睡眠、食欲。5-HT1A自身受体（胞体树突）。TPH2——血清素合成。SSRI靶点。起搏器（紧张性1-5 Hz）。";  // китайское описание
     b.soma_radius_um=8.0f; b.resting_V_m=-55.0f; b.threshold_mV=-45.0f;
-    b.addSomaMod(ModifierType::MOD_AXON_NAV12, 500.0f);  // gNa=50 мС/см² (Tuckwell 2014); γ=20.7 → 24.2 [🟡]
+    b.addSomaMod(ModifierType::MOD_AXON_NAV12, 24.2f);  // gNa=50 мС/см² (Tuckwell 2014); γ=20.7 → 24.2 [🟡]
     b.addSomaMod(ModifierType::MOD_PUMP_NAK, 1500.0f);
     b.addSomaMod(ModifierType::MOD_K2P_LEAK, 0.33f);  // leak G=0.04 мС/см² (Dougalis 2017), K2P γ=100/Po=0.012 → 0.33
     b.addSomaMod(ModifierType::MOD_CAV13, 0.25f);
